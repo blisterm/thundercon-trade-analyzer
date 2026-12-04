@@ -1,0 +1,40 @@
+name: Daily MFL update
+
+on:
+  schedule:
+    - cron: "17 10 * * *"   # 10:17 UTC = 5:17 a.m. Eastern standard time
+  workflow_dispatch:        # adds a "Run workflow" button
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Download league data
+        env:
+          MFL_URL: ${{ secrets.MFL_URL }}
+          MFL_APIKEY: ${{ secrets.MFL_APIKEY }}
+        run: |
+          mkdir _site
+          cp index.html _site/
+          python3 fetch_mfl.py _site/data.json
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v4
