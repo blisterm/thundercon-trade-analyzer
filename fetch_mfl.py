@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Download league data from MyFantasyLeague and write data.json for the trade analyzer.
+
+Settings come from environment variables:
+  MFL_URL     your league home page, e.g. https://www47.myfantasyleague.com/2026/home/12345
+  MFL_APIKEY  only needed for private leagues
+Only the fields the analyzer uses are saved (no owner names or email addresses).
+"""
+import json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
+from datetime import datetime, timezone
+
+POSITIONS = {"QB", "RB", "WR", "TE", "PK", "PN", "Def", "DT", "DE", "LB", "CB", "S"}
+
+
+class MFLError(Exception):
+    pass
+
+
+def parse_url(url):
+    host = re.search(r"(?:https?://)?([\w-]+\.myfantasyleague\.com)/(\d{4})/", url or "", re.I)
+    league = re.search(r"/(?:home|options)/(\d+)|[?&]L=(\d+)", url or "", re.I)
+    if not host or not league:
+        raise MFLError("MFL_URL is missing or not a league home page address.")
+    return host.group(1).lower(), int(host.group(2)), league.group(1) or league.group(2)
+
+
+def export(host, year, league_id, apikey, **params):
+    query = {**params, "L": league_id, "JSON": 1}
+    if apikey:
+        query["APIKEY"] = apikey
+    url = f"https://{host}/{year}/export?{urllib.parse.urlencode(query)}"
+    label = f"{year} {params['TYPE']} {params.get('W', '')}".strip()  # never print the URL: it can hold the key
+    request = urllib.request.Request(url, headers={"User-Agent": "KeeperTradeAnalyzer/1.0"})
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                body = json.loads(response.read().decode("utf-8", "replace"))
+            break
+        except urllib.error.HTTPError as err:
+            if err.code != 429 and err.code < 500:
+                raise MFLError(f"{label}: MFL answered with HTTP {err.code}") from None
+            problem = f"HTTP {err.code}"
+        except (urllib.error.URLError, TimeoutError, ValueError) as err:
+            problem = type(err).__name__
+        if attempt == 3:
+            raise MFLError(f"{label}: failed after 4 tries ({problem})")
+        time.sleep(30 * (attempt + 1))
+    time.sleep(2)  # be gentle with MFL
+    if "error" in body:
+        detail = body["error"].get("$t") if isinstance(body["error"], dict) else body["error"]
+        raise MFLError(f"{label}: {detail}")
+    return body
+
+
+def many(value):
+    return [] if value is None else value if isinstance(value, list) else [value]
+
+
+def clean(value):
+    return re.sub(r"<[^>]*>", "", str(value or "")).strip()
+
+
+def scores(body):
+    out = {}
+    for row in many((body.get("playerScores") or {}).get("playerScore")):
+        try:
+            out[row["id"]] = float(row["score"])
+        except (KeyError, ValueError):
+            pass
+    return out
+
+
+def build(get, year):
+    league = get(year, TYPE="league")["league"]
+    starters = league.get("starters") or {}
+    positions = []
+    for p in many(starters.get("position")):
+        limits = [int(n) for n in str(p["limit"]).split("-")]
+        positions.append({"names": re.split(r"[+|]", p["name"]), "min": limits[0], "max": limits[-1]})
+    data = {"league": {
+        "name": clean(league.get("name")),
+        "teams": [{"id": f["id"], "name": clean(f.get("name")) or f["id"]}
+                  for f in many(league["franchises"]["franchise"])],
+        "count": int(starters.get("count") or 9),
+        "pos": positions}}
+    data["rosters"] = {f["id"]: [p["id"] for p in many(f.get("player"))]
+                       for f in many(get(year, TYPE="rosters")["rosters"].get("franchise"))}
+    data["avg"] = scores(get(year, TYPE="playerScores", W="AVG"))
+    data["ytd"] = scores(get(year, TYPE="playerScores", W="YTD"))
+    try:
+        data["prior"] = scores(get(year - 1, TYPE="playerScores", W="AVG"))
+    except (MFLError, KeyError) as err:
+        print(f"Warning: last season's scores skipped ({err})")
+    wanted = {i for ids in data["rosters"].values() for i in ids} | set(data["avg"]) | set(data.get("prior", {}))
+    players = {}
+    for p in many(get(year, TYPE="players", DETAILS=1)["players"].get("player")):
+        if p["id"] in wanted and p.get("position") in POSITIONS:
+            name = " ".join(reversed(clean(p.get("name")).split(", ", 1)))
+            players[p["id"]] = [name, p["position"], p.get("team") or "FA", int(p.get("birthdate") or 0)]
+    data["players"] = players
+    # refuse to publish an obviously broken update; the previous site then stays online
+    if len(data["league"]["teams"]) < 2 or not any(data["rosters"].values()) or not data["avg"] or not players:
+        raise MFLError("MFL returned incomplete data (teams, rosters, scores or players are empty).")
+    return data
+
+
+def main(output):
+    host, year, league_id = parse_url(os.environ.get("MFL_URL"))
+    apikey = os.environ.get("MFL_APIKEY", "").strip()
+    data = build(lambda y, **p: export(host, y, league_id, apikey, **p), year)
+    with open(output, "w", encoding="utf-8") as handle:
+        json.dump({"updated": datetime.now(timezone.utc).isoformat(), "data": data}, handle, separators=(",", ":"))
+    print(f"Saved {len(data['rosters'])} rosters and {len(data['players'])} players.")
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1] if len(sys.argv) > 1 else "data.json")
+    except (MFLError, KeyError) as error:
+        sys.exit(f"Update failed: {error}")
