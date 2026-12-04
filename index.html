@@ -43,7 +43,7 @@ const sbChance=t=>{const c=code(t);return S.sb?.[c]??SBODDS[c]??0};
 const DEF={keepers:11,now:25,boost:20,odds:{},sbBoost:25,sb:{},url:'',data:{},over:{},demo:false};
 let S={...DEF};try{S={...DEF,...JSON.parse(localStorage.getItem(KEY)||'{}')}}catch(e){}
 if(!S.kset)S.keepers=11;
-let tab=S.data.rosters?'trade':'data',A=0,B=1,give=[new Set(),new Set()],picks=[[],[]],q=['',''],msg={},posF='ALL';
+let tab=S.data.rosters?'trade':'data',A=0,B=1,give=[new Set(),new Set()],picks=[[],[]],q=['',''],msg={},posF='ALL',locksOpen=false;
 let auto=null;
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){msg.save='This browser could not save your data, so you will need to load it again next time.'}};
 const $=s=>document.querySelector(s);
@@ -103,8 +103,8 @@ function parse(kind,text){
   arr(j.players.player).forEach(p=>{if(!/^(QB|RB|WR|TE|PK|PN|Def|DT|DE|LB|CB|S)$/.test(p.position))return;const n=clean(p.name).split(', ');out[p.id]=[n.length>1?n[1]+' '+n[0]:n[0],p.position,p.team||'FA',+p.birthdate||0]})}
  else{if(!j.playerScores)throw Error('This is not a player scores export.');out={};arr(j.playerScores.playerScore).forEach(p=>{if(p.score!==''&&!isNaN(+p.score))out[p.id]=+p.score});if(!Object.keys(out).length)throw Error('The export holds no scores.')}
  return out}
-function load(kind,text){try{const d=parse(kind,text);if(S.demo){S.data={};S.demo=false;S.over={}}S.data[kind]=d;msg[kind]='';if(kind==='league'){A=0;B=1}give=[new Set(),new Set()];picks=[[],[]];save()}catch(e){msg[kind]=e.message}render()}
-function demo(){
+function load(kind,text){stopSearch();try{const d=parse(kind,text);if(S.demo){S.data={};S.demo=false;S.over={}}S.data[kind]=d;msg[kind]='';if(kind==='league'){A=0;B=1}give=[new Set(),new Set()];picks=[[],[]];save()}catch(e){msg[kind]=e.message}render()}
+function demo(){stopSearch();restored=false;
  const teams=[...Array(10)].map((_,i)=>({id:'t'+i,name:'Sample Team '+(i+1)}));
  const d={league:{name:'Sample league (made-up players)',teams,count:9,pos:[['QB',1,1],['RB',2,3],['WR',2,3],['TE',1,2],['PK',1,1],['Def',1,1]].map(x=>({names:[x[0]],min:x[1],max:x[2]}))},rosters:{},players:{},avg:{},ytd:{}};
  const spec=[['QB',20,22],['RB',50,20],['WR',60,18],['TE',20,14],['PK',10,10],['Def',10,10]];let n=0;teams.forEach(t=>d.rosters[t.id]=[]);
@@ -154,17 +154,64 @@ function model(){
  const pick=(r,slot)=>{const at=T*S.keepers+(r-1)*T+Math.floor(T*{early:.17,mid:.5,late:.83}[slot]);return pool[at]||0};
  return{P,L,T,w,repl,pick}}
 const keepersOf=(ids,M)=>ids.map(i=>M.P[i]).filter(Boolean).sort((a,b)=>b.fut-a.fut).slice(0,S.keepers);
-function evaluate(M){
- const t=[M.L.teams[A],M.L.teams[B]];
+function freeAgents(M){if(!M.fa){const owned=new Set(Object.values(S.data.rosters).flat()),n={};M.fa=Object.values(M.P).filter(p=>!owned.has(p.id)).sort((a,b)=>b.wp-a.wp).filter(p=>(n[p.pos]=(n[p.pos]||0)+1)<=2).map(p=>p.id)}return M.fa}
+function evaluate(M,teams=[A,B],give_=give,picks_=picks){
+ const t=[M.L.teams[teams[0]],M.L.teams[teams[1]]],give=give_,picks=picks_;
  return [0,1].map(i=>{const o=1-i,before=S.data.rosters[t[i].id]||[],after=before.filter(x=>!give[i].has(x)).concat([...give[o]]);
   const sum=(s,pk)=>[...s].reduce((a,id)=>a+(M.P[id]?.val||0),0)+pk.reduce((a,p)=>a+(1-M.w)*M.pick(p.r,p.s),0);
   /* empty spots can be filled from the waiver wire */
-  const owned=new Set(Object.values(S.data.rosters).flat()),n={},fa=Object.values(M.P).filter(p=>!owned.has(p.id)).sort((a,b)=>b.ppg-a.ppg).filter(p=>(n[p.pos]=(n[p.pos]||0)+1)<=2).map(p=>p.id);
+  const fa=freeAgents(M);
   const dl=lineup(after.concat(fa),M.P,M.L).pts-lineup(before.concat(fa),M.P,M.L).pts,k0=keepersOf(before,M),k1=keepersOf(after,M);
   const tot=k=>k.reduce((a,p)=>a+p.fut,0),dk=tot(k1)-tot(k0);
   const dp=picks[o].reduce((a,p)=>a+M.pick(p.r,p.s),0)-picks[i].reduce((a,p)=>a+M.pick(p.r,p.s),0);
   return{team:t[i],dl,dk,dp,k0,k1,got:sum(give[o],picks[o]),sent:sum(give[i],picks[i]),score:M.w*dl+(1-M.w)*(dk+dp),size:after.length-before.length}})}
 const verdict=s=>s>=2?'Clear win':s>=.5?'Helps':s>-.5?'About even':s>-2?'Hurts':'Clear loss';
+
+/* ---------- trade finder ---------- */
+const F={want:'ALL',shop:'',size:'all',partner:'gain',fair:true,lock:new Set()};
+let found=null,searching=0;
+const combos=(list,n)=>n===1?list.map(x=>[x]):list.flatMap((x,i)=>list.slice(i+1).map(y=>[x,y]));
+function findTrades(){
+ const M=model(),me=A,run=++searching,all=[],none=[[],[]];found={busy:true,list:[]};render();
+ const roster=i=>(S.data.rosters[M.L.teams[i].id]||[]).filter(x=>M.P[x]).sort((a,b)=>(M.P[b].val*3+M.P[b].wp)-(M.P[a].val*3+M.P[a].wp)).slice(0,20);
+ const mine=roster(me).filter(x=>!F.lock.has(x)||x===F.shop),others=M.L.teams.map((t,i)=>i).filter(i=>i!==me);
+ const shapes=[[1,1],...(F.size==='all'?[[2,1],[1,2],[2,2]]:[])];
+ let k=0;
+ const step=()=>{
+  if(run!==searching)return;
+  if(k>=others.length){
+   all.sort((x,y)=>y.rank-x.rank);const perTeam={},perGet={},list=[];
+   for(const d of all){const key=d.get.join();if((perTeam[d.b]||0)>=3||(perGet[key]||0)>=1)continue;perTeam[d.b]=(perTeam[d.b]||0)+1;perGet[key]=1;list.push(d);if(list.length===15)break}
+   found={list,total:all.length};render();return}
+  const b=others[k++],theirs=roster(b),good=[];
+  for(const[n,m]of shapes){
+   /* 2-for-2 is limited to the most valuable players to keep the search quick */
+   const big=n===2&&m===2,gives=combos(big?mine.slice(0,12):mine,n),gets=combos(big?theirs.slice(0,12):theirs,m);
+   for(const g of gives){if(F.shop&&!g.includes(F.shop))continue;
+    for(const h of gets){if(F.want!=='ALL'&&!h.some(x=>M.P[x].pos===F.want))continue;
+     /* skip bigger deals that only pad a smaller one that already works */
+     if(good.some(d=>d.give.every(x=>g.includes(x))&&d.get.every(x=>h.includes(x))))continue;
+     const[x,y]=evaluate(M,[me,b],[new Set(g),new Set(h)],none);
+     if(x.score<.5||(F.partner==='clear'?y.score<.5:F.partner==='gain'?y.score<.05:y.score<=-.5))continue;
+     if(F.fair&&y.got<y.sent*.9)continue;
+     const d={b,give:g,get:h,me:x.score,them:y.score,got:y.got,sent:y.sent,rank:x.score+Math.min(x.score,y.score)-.2*(n+m-2)};good.push(d);all.push(d)}}}
+  found.progress=`${k} of ${others.length} teams searched`;if(tab==='find')render();setTimeout(step)};
+ setTimeout(step,30)}
+const stopSearch=()=>{searching++;found=null};
+function finderView(M){
+ const mine=(S.data.rosters[M.L.teams[A].id]||[]).filter(x=>M.P[x]).sort((a,b)=>M.P[b].val-M.P[a].val);
+ const names=ids=>ids.map(x=>`<b>${esc(M.P[x].name)}</b> <span class="mute">${esc(M.P[x].pos)} · ${f1(M.P[x].val)}</span>`).join('<br>');
+ const opt=(v,l,cur)=>`<option value="${esc(v)}" ${v===cur?'selected':''}>${esc(l)}</option>`;
+ return `<div class="card"><h2>Find trades</h2>
+<div class="two"><label>Your team<br><select id="myteam" style="width:100%">${M.L.teams.map((t,i)=>opt(String(i),t.name,String(A))).join('')}</select></label>
+<label>Position you want back<br><select id="want" style="width:100%">${['ALL','QB','RB','WR','TE','PK','Def'].map(x=>opt(x,x==='ALL'?'Any':x,F.want)).join('')}</select></label>
+<label>Player you want to move<br><select id="shop" style="width:100%">${opt('','No particular player',F.shop)}${mine.map(x=>opt(x,M.P[x].name+' ('+M.P[x].pos+')',F.shop)).join('')}</select></label>
+<label>Deal size<br><select id="size" style="width:100%">${opt('one','1-for-1 only (fastest)',F.size)}${opt('all','Up to 2-for-2',F.size)}</select></label>
+<label>Your partner's result<br><select id="partner" style="width:100%">${opt('clear','Helps them (+0.5 or more)',F.partner)}${opt('gain','Gains at least a little',F.partner)}${opt('even','About even or better',F.partner)}</select></label></div>
+<p><label><input type="checkbox" id="fair" ${F.fair?'checked':''}> Only offers that look fair to your partner (they get at least 90% of the value they send)</label></p>
+<details id="locks" ${locksOpen?'open':''}><summary>Players you will not trade (${F.lock.size})</summary><div class="list">${mine.map(x=>`<label class="row"><input type="checkbox" data-lock="${esc(x)}" ${F.lock.has(x)?'checked':''}><span>${esc(M.P[x].name)} <span class="mute">${esc(M.P[x].pos)}</span></span><b class="num">${f1(M.P[x].val)}</b></label>`).join('')}</div></details>
+<p><button class="pri" id="find">Find trades</button> <span class="mute">${found?.busy?esc(found.progress||'Searching…'):''}</span></p></div>
+${found&&!found.busy?(found.list.length?`<p class="mute">Showing the best ${found.list.length} of ${found.total} deals where you gain at least 0.5 and your partner meets your setting. Draft picks are not included.</p>`+found.list.map((d,i)=>`<div class="card"><div class="mute">With ${esc(M.L.teams[d.b].name)}</div><div class="two"><div><div class="mute">You send</div>${names(d.give)}</div><div><div class="mute">You get</div>${names(d.get)}</div></div><p>You <b class="up">${sg(d.me)}</b> · Partner <b class="${cls(d.them)}">${sg(d.them)}</b> <span class="mute">(partner value received ${f1(d.got)}, sent ${f1(d.sent)})</span></p><button data-open="${i}">Open in analyzer</button></div>`).join(''):'<div class="card">No deals meet these settings. Try "About even or better" for your partner, any position, up to 2-for-2, fewer locked players, or turn off the fairness filter.</div>'):''}`}
 
 /* ---------- views ---------- */
 function settings(){return `<div class="card two"><label>Keepers per team <input id="keep" type="number" min="1" max="30" value="${S.keepers}" style="width:80px"></label>
@@ -210,11 +257,15 @@ const how=`<div class="card"><h2>How values work</h2><p><b>Expected ppg</b> is y
 <p><b>NFL playoff boost</b> raises a player's value above replacement by the boost times his NFL team's playoff chance. At +20%, a player on a certain playoff team gains 20% and one on a 50% team gains 10%. Players with no value above replacement do not change. Set it to 0 to turn it off.</p>
 <p><b>Super Bowl boost</b> works the same way using the team's chance to reach the Super Bowl, and adds to the playoff boost. At +25%, a team with a 36% chance adds 9%.</p>
 <p><b>Trade value</b> mixes the two using your priority slider. <b>The verdict</b> uses the change in your best starting lineup, your best keepers and picks, so a 3-for-1 deal does not win just by adding bench players. Empty lineup spots can be filled by the best free agents.</p>
+<p><b>Trade finder</b> checks each other team's top 20 players for 1-for-1, 2-for-1 and 1-for-2 deals, and the top 12 for 2-for-2. It shows up to 3 deals per team and ignores draft picks.</p>
 <p><b>Picks</b> are worth the player likely to be available at that spot after all keepers are removed.</p>
 <p class="mute">The age adjustments and verdict cutoffs are rules of thumb, not tested forecasts. The app does not know about schedules, injuries or news.</p></div>`;
+const M_id=i=>S.data.league?.teams[i]?.id;
+let restored=false;
 function render(){
  const M=model();
- $('#nav').innerHTML=[['data','League data'],['trade','Analyze trade'],['values','Player values'],['odds','NFL odds'],['how','How it works']].map(([k,n])=>`<button data-tab="${k}" aria-selected="${tab===k}">${n}</button>`).join('');
+ if(M&&!restored){restored=true;const i=M.L.teams.findIndex(t=>t.id===S.my);if(i>=0){A=i;if(B===A)B=A?0:1}}
+ $('#nav').innerHTML=[['data','League data'],['trade','Analyze trade'],['find','Trade finder'],['values','Player values'],['odds','NFL odds'],['how','How it works']].map(([k,n])=>`<button data-tab="${k}" aria-selected="${tab===k}">${n}</button>`).join('');
  let h='';
  if(auto&&!S.demo){const old=(Date.now()-auto)/864e5>2;h+=`<div class="card ${old?'dn':'mute'}">MFL data updated automatically on ${esc(auto.toLocaleString())}.${old?' This is more than two days old. Check the Actions tab on GitHub.':''}</div>`}
  if(S.demo)h+='<div class="card"><b>Sample data:</b> these teams and players are made up.</div>';
@@ -225,10 +276,13 @@ function render(){
  else if(!M||M.T<2)h+=need;
  else{if(!M.L.teams[A])A=0;if(!M.L.teams[B]||A===B)B=A?0:1;
   h+=`<div class="mute" style="margin-top:10px">${esc(M.L.name)}</div>`+settings();
-  h+=tab==='trade'?`<div class="two">${side(M,0)}${side(M,1)}</div>${result(M)}`:valuesView(M)}
+  h+=tab==='trade'?`<div class="two">${side(M,0)}${side(M,1)}</div>${result(M)}`:tab==='find'?finderView(M):valuesView(M)}
  const sc=[...document.querySelectorAll('.list')].map(e=>e.scrollTop),y=scrollY;
  $('#view').innerHTML=h;document.querySelectorAll('.list').forEach((e,i)=>e.scrollTop=sc[i]||0);scrollTo(0,y)}
 document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;const d=t.dataset;
+ if(t.id==='find')return findTrades();
+ if(d.open){const x=found.list[+d.open];B=x.b;give=[new Set(x.give),new Set(x.get)];picks=[[],[]];tab='trade';render();scrollTo(0,0);return}
+ if(!d.tab&&!d.add&&!d.rm)stopSearch();
  if(d.tab)tab=d.tab;else if(d.add){const i=+d.add;picks[i].push({r:+$('#r'+i).value,s:$('#s'+i).value})}
  else if(d.rm){const[i,k]=d.rm.split(':');picks[i].splice(k,1)}
  else if(t.id==='demo')return demo();
@@ -238,11 +292,17 @@ document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)r
  else if(d.reset){if(d.reset==='sb'){S.sb={};delete S.sbDate}else{S.odds={};delete S.oddsDate}pending=null;save()}
  else if(t.id==='wipe'){if(t.textContent!=='Tap again to clear'){t.textContent='Tap again to clear';return}S={...DEF,data:{},over:{}};give=[new Set(),new Set()];picks=[[],[]];msg={};save()}
  else return;render()});
+document.addEventListener('toggle',e=>{if(e.target.id==='locks')locksOpen=e.target.open},true);
 document.addEventListener('change',e=>{const t=e.target,d=t.dataset;
  if(d.file){const f=t.files[0];if(f)f.text().then(x=>load(d.file,x));return}
  if(d.paste){if(t.value.trim())load(d.paste,t.value);return}
+ if(['want','shop','size','partner','fair','myteam'].includes(t.id)||d.lock){stopSearch();
+  if(t.id==='fair')F.fair=t.checked;else if(d.lock)F.lock[t.checked?'add':'delete'](d.lock);
+  else if(t.id==='myteam'){A=+t.value;S.my=M_id(A);F.shop='';F.lock=new Set();give=[new Set(),new Set()];picks=[[],[]];save()}else F[t.id]=t.value;
+  return render()}
+ if(!d.give&&!d.team)stopSearch();
  if(d.give){give[+d.give][t.checked?'add':'delete'](t.value)}
- else if(d.team){const i=+d.team;if(i)B=+t.value;else A=+t.value;give[i]=new Set();picks[i]=[]}
+ else if(d.team){const i=+d.team;if(i)B=+t.value;else{A=+t.value;S.my=M_id(A);F.shop='';F.lock=new Set();stopSearch();save()}give[i]=new Set();picks[i]=[]}
  else if(d.over){if(t.value==='')delete S.over[d.over];else S.over[d.over]=Math.max(0,+t.value)}
  else if(t.id==='keep'){S.keepers=Math.max(1,Math.round(+t.value)||1);S.kset=true}
  else if(t.id==='now')S.now=+t.value;
@@ -260,7 +320,7 @@ render();
 if(/^https?:$/.test(location.protocol))fetch('data.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(j=>{
  const d=j?.data;if(!d?.league?.teams||!d.rosters||!d.players||!d.avg)return;
  const first=!S.data.rosters||S.demo;if(S.demo)S.over={};
- S.data=d;S.demo=false;auto=new Date(j.updated);if(first){tab='trade';A=0;B=1}
+ stopSearch();restored=false;S.data=d;S.demo=false;auto=new Date(j.updated);if(first){tab='trade';A=0;B=1}
  give=[new Set(),new Set()];save();render()}).catch(()=>{});
 </script>
 </body></html>
