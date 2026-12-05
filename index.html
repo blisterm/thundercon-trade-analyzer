@@ -42,7 +42,7 @@ const ALIAS={GBP:'GB',KCC:'KC',NEP:'NE',NOS:'NO',SFO:'SF',TBB:'TB',LVR:'LV',OAK:
 const code=t=>ALIAS[String(t).toUpperCase()]||String(t).toUpperCase();
 const chance=t=>{const c=code(t);return S.odds?.[c]??ODDS[c]??0};
 const sbChance=t=>{const c=code(t);return S.sb?.[c]??SBODDS[c]??0};
-const DEF={done:[],method:'vor',rounds:9,rookies:[],disc:20,youth:10,chart:{},keepers:11,now:25,boost:20,odds:{},sbBoost:25,sb:{},url:'',data:{},over:{},demo:false};
+const DEF={done:[],labels:{me:[],them:[]},cut:{mild:500,clear:2000},method:'vor',rounds:9,rookies:[],disc:20,youth:10,chart:{},keepers:11,now:25,boost:20,odds:{},sbBoost:25,sb:{},url:'',data:{},over:{},demo:false};
 let S={...DEF};try{S={...DEF,...JSON.parse(localStorage.getItem(KEY)||'{}')}}catch(e){}
 if(!S.kset)S.keepers=11;
 let tab=S.data.rosters?'trade':'data',A=0,B=1,give=[new Set(),new Set()],picks=[[],[]],q=['',''],msg={},posF='ALL',locksOpen=false,movesOpen=false;
@@ -136,6 +136,17 @@ const STEPS=[
 function seasonView(){
  const ids=STEPS.flatMap(g=>g[1].map(x=>x[0])),n=ids.filter(i=>S.done.includes(i)).length;
  return `<div class="card"><h2>Switch to 2027</h2><p class="mute">${n} of ${ids.length} steps done. Check marks are saved in this browser only.</p><button id="resetsteps">Clear check marks</button></div>${STEPS.map(([title,list])=>`<div class="card"><h2>${title}</h2>${list.map(([id,name,text])=>`<label class="row ${S.done.includes(id)?'on':''}"><input type="checkbox" data-step="${id}" ${S.done.includes(id)?'checked':''}><span><b>${name}</b><br>${text}</span></label>`).join('')}</div>`).join('')}`}
+
+/* ---------- verdict settings ---------- */
+function settingsView(){
+ const n=x=>x.toLocaleString('en-US'),m=S.cut.mild,c=S.cut.clear;
+ const range=[`${n(c)} or more`,`${n(m)} up to ${n(c)}`,`between -${n(m)} and ${n(m)}`,`-${n(m)} down to above -${n(c)}`,`-${n(c)} or less`];
+ return `<div class="card"><h2>Verdict wording</h2><p class="mute">Type your own text for each result. Leave a box empty to use the standard wording. An empty partner box uses your team's wording.</p>
+${VERDICTS.map((v,k)=>`<h3>${v} <span class="mute">score ${range[k]}</span></h3><div class="two">${['me','them'].map(w=>`<label>${w==='me'?'Shown for your team':'Shown for your trade partner'}<br><input maxlength="100" data-label="${w}:${k}" value="${esc(S.labels[w][k]||'')}" placeholder="${esc(w==='me'?v:label(k,0))}" style="width:100%"></label>`).join('')}</div>`).join('')}</div>
+<div class="card"><h2>Verdict score cutoffs</h2><div class="two"><label>Helps or Hurts starts at<br><input id="cutmild" type="number" min="1" step="100" value="${m}"></label><label>Clear win or Clear loss starts at<br><input id="cutclear" type="number" min="2" step="100" value="${c}"></label></div>
+<p class="mute">Each number applies to gains and losses alike. The second must be larger than the first. Trade finder thresholds are not affected.</p><p class="dn">${esc(cutMsg)}</p></div>
+<div class="card"><button id="resetverdicts">Restore standard wording and cutoffs</button></div>`}
+let cutMsg='';
 
 /* ---------- import ---------- */
 const SLOTS=[
@@ -252,7 +263,13 @@ function evaluate(M,teams=[A,B],give_=give,picks_=picks){
   const tot=k=>k.reduce((a,p)=>a+p.fut,0),dk=tot(k1)-tot(k0);
   const dp=picks[o].reduce((a,p)=>a+M.pick(p.r,p.s),0)-picks[i].reduce((a,p)=>a+M.pick(p.r,p.s),0);
   return{team:t[i],dl,dk,dp,k0,k1,got:sum(give[o],picks[o]),sent:sum(give[i],picks[i]),score:M.w*dl+(1-M.w)*(dk+dp),size:after.length-before.length}})}
-const verdict=s=>s>=2?'Clear win':s>=.5?'Helps':s>-.5?'About even':s>-2?'Hurts':'Clear loss';
+const VERDICTS=['Clear win','Helps','About even','Hurts','Clear loss'];
+const mild=()=>S.cut.mild/SCALE,clear=()=>S.cut.clear/SCALE;
+const tier=s=>s>=clear()?0:s>=mild()?1:s>-mild()?2:s>-clear()?3:4;
+/* the partner column falls back to your wording, then to the standard wording */
+const label=(k,side)=>(side&&S.labels.them[k])||S.labels.me[k]||VERDICTS[k];
+const verdict=(s,side)=>label(tier(s),side);
+const tone=s=>tier(s)<2?'up':tier(s)>2?'dn':'';
 
 /* ---------- trade finder ---------- */
 const F={want:'ALL',move:new Set(),mode:'any',usePicks:false,maxPicks:1,sendR:new Set([1,2,3,4,5]),askR:new Set([1,2,3,4,5]),size:'all',partner:'gain',fair:true,lock:new Set()};
@@ -344,14 +361,14 @@ function side(M,i){
 function result(M){
  if(!give[0].size&&!give[1].size&&!picks[0].length&&!picks[1].length)return '<div class="card mute">Select players or picks to see the analysis.</div>';
  const r=evaluate(M);
- return `<div class="two">${r.map(x=>`<div class="card"><div class="mute">${esc(x.team.name)}</div><div class="big ${x.score>=.5?'up':x.score<=-.5?'dn':''}">${verdict(x.score)} (${vs(x.score)})</div>
+ return `<div class="two">${r.map((x,i)=>`<div class="card"><div class="mute">${esc(x.team.name)}</div><div class="big ${tone(x.score)}">${esc(verdict(x.score,i))} (${vs(x.score)})</div>
 <table><tr><td>Starting lineup, points per game${S.boost||S.sbBoost?' (odds-weighted)':''}</td><td class="${cls(x.dl)}">${sg(x.dl)}</td></tr><tr><td>Keeper core value</td><td class="${cls(x.dk)}">${vs(x.dk)}</td></tr><tr><td>Draft pick value</td><td class="${cls(x.dp)}">${vs(x.dp)}</td></tr><tr><td>Total value received / sent</td><td>${vf(x.got)} / ${vf(x.sent)}</td></tr></table>
 <h3>Best keepers after trade</h3>${x.k1.map(p=>`<span class="chip">${x.k0.includes(p)?'':'🆕 '}${esc(p.name)} ${vf(p.fut)}</span>`).join('')}
 ${x.k0.filter(p=>!x.k1.includes(p)).length?`<div class="mute">No longer in keeper core: ${x.k0.filter(p=>!x.k1.includes(p)).map(p=>esc(p.name)).join(', ')}</div>`:''}
 ${x.size?`<div class="mute">Roster ${x.size>0?'grows':'shrinks'} by ${Math.abs(x.size)}.${x.size>0?' A player may need to be cut.':''}</div>`:''}</div>`).join('')}</div>
-<div class="card mute">${r[0].score>=.5&&r[1].score>=.5?'Both teams improve, so this is a good offer to send.':r[0].score>=.5&&r[1].score<=-.5?'This favors you. Your partner may turn it down.':r[0].score<=-.5?'This makes your team worse under the current settings.':'The gain for your team is small or one side barely moves.'}</div>`}
+<div class="card mute">${tier(r[0].score)<2&&tier(r[1].score)<2?'Both teams improve, so this is a good offer to send.':tier(r[0].score)<2&&tier(r[1].score)>2?'This favors you. Your partner may turn it down.':tier(r[0].score)>2?'This makes your team worse under the current settings.':'The gain for your team is small or one side barely moves.'}</div>`}
 function compare(){
- const rows=Object.entries(METHODS).map(([k,n])=>{const x=evaluate(model(k));return `<tr><td>${k===S.method?'<b>'+n+'</b>':n}</td>${x.map(t=>`<td class="${t.score>=.5?'up':t.score<=-.5?'dn':''}">${verdict(t.score)} (${vs(t.score)})</td>`).join('')}</tr>`}).join('');
+ const rows=Object.entries(METHODS).map(([k,n])=>{const x=evaluate(model(k));return `<tr><td>${k===S.method?'<b>'+n+'</b>':n}</td>${x.map((t,i)=>`<td class="${tone(t.score)}">${esc(verdict(t.score,i))} (${vs(t.score)})</td>`).join('')}</tr>`}).join('');
  const t=S.data.league.teams;
  return `<div class="card"><h2>This trade under each method</h2><div class="scroll"><table><tr><th>Method</th><th>${esc(t[A].name)}</th><th>${esc(t[B].name)}</th></tr>${rows}</table></div><p class="mute">A result that holds across methods is more trustworthy. Compare the verdicts more than the exact numbers, since each method measures value differently.</p></div>`}
 function valuesView(M){
@@ -371,13 +388,14 @@ const how=`<div class="card"><h2>How values work</h2><p>Values, pick values and 
 <p><b>Trade value</b> mixes the two using your priority slider. <b>The verdict</b> uses the change in your best starting lineup, your best keepers and picks, so a 3-for-1 deal does not win just by adding bench players. Empty lineup spots can be filled by the best free agents.</p>
 <p><b>Trade finder</b> checks each other team's top 20 players for 1-for-1, 2-for-1 and 1-for-2 deals, and the top 12 for 2-for-2. It shows up to 3 deals per team and adds draft picks only if you turn that on.</p>
 <p><b>Picks</b> are worth the player likely to be available at that spot in one combined draft, after all keepers are removed and your rookie list is added. The draft order is the same every round. You can override any pick on the Draft picks tab.</p>
+<p>You can change the verdict wording and cutoffs on the Settings tab.</p>
 <p class="mute">The age adjustments and verdict cutoffs are rules of thumb, not tested forecasts. The app does not know about schedules, injuries or news.</p></div>`;
 const M_id=i=>S.data.league?.teams[i]?.id;
 let restored=false;
 function render(){
  const M=model();
  if(M&&!restored){restored=true;const i=M.L.teams.findIndex(t=>t.id===S.my);if(i>=0){A=i;if(B===A)B=A?0:1}}
- $('#nav').innerHTML=[['data','League data'],['trade','Analyze trade'],['find','Trade finder'],['values','Player values'],['draft','Draft picks'],['season','2027 switch'],['odds','NFL odds'],['how','How it works']].map(([k,n])=>`<button data-tab="${k}" aria-selected="${tab===k}">${n}</button>`).join('');
+ $('#nav').innerHTML=[['data','League data'],['trade','Analyze trade'],['find','Trade finder'],['values','Player values'],['draft','Draft picks'],['season','2027 switch'],['settings','Settings'],['odds','NFL odds'],['how','How it works']].map(([k,n])=>`<button data-tab="${k}" aria-selected="${tab===k}">${n}</button>`).join('');
  let h='';
  if(auto&&!S.demo){const old=(Date.now()-auto)/864e5>2;h+=`<div class="card ${old?'dn':'mute'}">MFL data updated automatically on ${esc(auto.toLocaleString())}.${S.data.scoresFrom?' No games yet this season, so scores are from '+esc(S.data.scoresFrom)+'.':''}${old?' This is more than two days old. Check the Actions tab on GitHub.':''}</div>`}
  if(S.demo)h+='<div class="card"><b>Sample data:</b> these teams and players are made up.</div>';
@@ -387,6 +405,7 @@ function render(){
  else if(tab==='odds')h+=oddsView();
  else if(tab==='draft')h+=draftView();
  else if(tab==='season')h+=seasonView();
+ else if(tab==='settings')h+=settingsView();
  else if(!M||M.T<2)h+=need;
  else{if(!M.L.teams[A])A=0;if(!M.L.teams[B]||A===B)B=A?0:1;
   h+=`<div class="mute" style="margin-top:10px">${esc(M.L.name)}</div>`+settings();
@@ -404,6 +423,7 @@ document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)r
  else if(t.id==='saverookies'){const x=readRookies($('#rookietext').value);if(x.list.length){S.rookies=x.list;rookieDraft=x.bad.length?$('#rookietext').value:null;rookieMsg='Applied '+x.list.length+' rookies.'+(x.bad.length?' Skipped (no position found): '+x.bad.slice(0,5).join(' | '):'');save()}else{rookieDraft=$('#rookietext').value;rookieMsg='No rookies found. Use: name, position, points.'}}
  else if(t.id==='clearrookies'){S.rookies=[];rookieDraft=null;rookieMsg='';save()}
  else if(t.id==='resetchart'){S.chart={...S.chart,[S.method]:{}};save()}
+ else if(t.id==='resetverdicts'){S.labels={me:[],them:[]};S.cut={mild:500,clear:2000};cutMsg='';save()}
  else if(t.id==='cleartrade'){give=[new Set(),new Set()];picks=[[],[]]}
  else if(t.id==='resetsteps'){S.done=[];save()}
  else if(t.id==='readodds'){draft=$('#oddstext').value;const x=readOdds(draft,col);pending=Object.keys(x).length?x:null;oddsMsg=pending?'':'No team percentages found in that position. Copy text that shows team names next to percentages (not +150 style betting odds).'}
@@ -414,6 +434,9 @@ document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)r
  else return;render()});
 document.addEventListener('toggle',e=>{if(e.target.id==='locks')locksOpen=e.target.open;if(e.target.id==='moves')movesOpen=e.target.open},true);
 document.addEventListener('change',e=>{const t=e.target,d=t.dataset;
+ if(d.label){const[w,k]=d.label.split(':'),l=[...S.labels[w]];l[+k]=t.value.trim();S.labels={...S.labels,[w]:l};save();return render()}
+ if(t.id==='cutmild'||t.id==='cutclear'){const next={...S.cut,[t.id==='cutmild'?'mild':'clear']:Math.round(+t.value)};
+  if(next.mild>0&&next.clear>next.mild){S.cut=next;cutMsg='';save()}else cutMsg='Not saved: enter numbers above 0, with the Clear cutoff larger than the other.';return render()}
  if(d.step){S.done=t.checked?[...S.done,d.step]:S.done.filter(x=>x!==d.step);save();return render()}
  if(d.file){const f=t.files[0];if(f)f.text().then(x=>load(d.file,x));return}
  if(d.paste){if(t.value.trim())load(d.paste,t.value);return}
