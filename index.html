@@ -43,13 +43,17 @@ const sbChance=t=>{const c=code(t);return S.sb?.[c]??SBODDS[c]??0};
 const DEF={keepers:11,now:25,boost:20,odds:{},sbBoost:25,sb:{},url:'',data:{},over:{},demo:false};
 let S={...DEF};try{S={...DEF,...JSON.parse(localStorage.getItem(KEY)||'{}')}}catch(e){}
 if(!S.kset)S.keepers=11;
-let tab=S.data.rosters?'trade':'data',A=0,B=1,give=[new Set(),new Set()],picks=[[],[]],q=['',''],msg={},posF='ALL',locksOpen=false;
+let tab=S.data.rosters?'trade':'data',A=0,B=1,give=[new Set(),new Set()],picks=[[],[]],q=['',''],msg={},posF='ALL',locksOpen=false,movesOpen=false;
 let auto=null;
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){msg.save='This browser could not save your data, so you will need to load it again next time.'}};
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const arr=x=>x==null?[]:Array.isArray(x)?x:[x];
 const f1=n=>n.toFixed(1),sg=n=>(n>0.049?'+':'')+(Math.abs(n)<0.05?'0.0':n.toFixed(1));
+/* values are shown multiplied by SCALE; lineup points per game stay real points */
+const SCALE=1000;
+const vf=n=>Math.round(n*SCALE).toLocaleString('en-US');
+const vs=n=>{const x=Math.round(n*SCALE);return(x>0?'+':'')+x.toLocaleString('en-US')};
 const cls=n=>n>0.049?'up':n<-0.049?'dn':'';
 
 /* ---------- playoff odds updater ---------- */
@@ -168,14 +172,29 @@ function evaluate(M,teams=[A,B],give_=give,picks_=picks){
 const verdict=s=>s>=2?'Clear win':s>=.5?'Helps':s>-.5?'About even':s>-2?'Hurts':'Clear loss';
 
 /* ---------- trade finder ---------- */
-const F={want:'ALL',shop:'',size:'all',partner:'gain',fair:true,lock:new Set()};
+const F={want:'ALL',move:new Set(),mode:'any',usePicks:false,maxPicks:1,sendR:new Set([1,2,3,4,5]),askR:new Set([1,2,3,4,5]),size:'all',partner:'gain',fair:true,lock:new Set()};
 let found=null,searching=0;
 const combos=(list,n)=>n===1?list.map(x=>[x]):list.flatMap((x,i)=>list.slice(i+1).map(y=>[x,y]));
+/* a pick only moves value from one side to the other, so no need to rebuild lineups */
+function pickOptions(M){
+ const opts=[{mine:[],theirs:[],v:0,n:0}];
+ if(F.usePicks)for(const[side,rounds]of[['mine',F.sendR],['theirs',F.askR]]){
+  const ps=[...rounds].sort((a,b)=>a-b).map(r=>({r,s:'mid'})).filter(p=>M.pick(p.r,p.s)>=.05);
+  for(let n=1;n<=F.maxPicks;n++)for(const c of combos(ps,n))opts.push({mine:[],theirs:[],[side]:c,v:(side==='mine'?1:-1)*c.reduce((t,p)=>t+M.pick(p.r,p.s),0),n})}
+ return opts.sort((a,b)=>a.n-b.n||Math.abs(a.v)-Math.abs(b.v))}
+function balance(M,x,y,opts){
+ for(const o of opts){const worth=l=>(1-M.w)*l.reduce((t,p)=>t+M.pick(p.r,p.s),0),shift=(1-M.w)*o.v,me=x.score-shift,them=y.score+shift,got=y.got+worth(o.mine),sent=y.sent+worth(o.theirs);
+  if(me<.5||(F.partner==='clear'?them<.5:F.partner==='gain'?them<.05:them<=-.5))continue;
+  if(F.fair&&got<sent*.9)continue;
+  return{me,them,got,sent,picks:[o.mine,o.theirs],np:o.n}}
+ return null}
 function findTrades(){
- const M=model(),me=A,run=++searching,all=[],none=[[],[]];found={busy:true,list:[]};render();
- const roster=i=>(S.data.rosters[M.L.teams[i].id]||[]).filter(x=>M.P[x]).sort((a,b)=>(M.P[b].val*3+M.P[b].wp)-(M.P[a].val*3+M.P[a].wp)).slice(0,20);
- const mine=roster(me).filter(x=>!F.lock.has(x)||x===F.shop),others=M.L.teams.map((t,i)=>i).filter(i=>i!==me);
- const shapes=[[1,1],...(F.size==='all'?[[2,1],[1,2],[2,2]]:[])];
+ const M=model(),me=A,run=++searching,all=[];found={busy:true,list:[]};render();
+ const roster=i=>(S.data.rosters[M.L.teams[i].id]||[]).filter(x=>M.P[x]).sort((a,b)=>(M.P[b].val*3+M.P[b].wp)-(M.P[a].val*3+M.P[a].wp));
+ const full=roster(me),move=full.filter(x=>F.move.has(x)),together=F.mode==='all'&&move.length>0;
+ const mine=[...new Set([...move,...full.slice(0,20)])].filter(x=>!F.lock.has(x)),others=M.L.teams.map((t,i)=>i).filter(i=>i!==me);
+ const shapes=together?(F.size==='one'?[[move.length,1]]:[[move.length,1],[move.length,2],[move.length,3]]):[[1,1],...(F.size==='all'?[[2,1],[1,2],[2,2]]:[])];
+ const opts=pickOptions(M);
  let k=0;
  const step=()=>{
   if(run!==searching)return;
@@ -183,35 +202,39 @@ function findTrades(){
    all.sort((x,y)=>y.rank-x.rank);const perTeam={},perGet={},list=[];
    for(const d of all){const key=d.get.join();if((perTeam[d.b]||0)>=3||(perGet[key]||0)>=1)continue;perTeam[d.b]=(perTeam[d.b]||0)+1;perGet[key]=1;list.push(d);if(list.length===15)break}
    found={list,total:all.length};render();return}
-  const b=others[k++],theirs=roster(b),good=[];
+  const b=others[k++],theirs=roster(b).slice(0,20),good=[];
   for(const[n,m]of shapes){
-   /* 2-for-2 is limited to the most valuable players to keep the search quick */
-   const big=n===2&&m===2,gives=combos(big?mine.slice(0,12):mine,n),gets=combos(big?theirs.slice(0,12):theirs,m);
-   for(const g of gives){if(F.shop&&!g.includes(F.shop))continue;
+   /* bigger deals are limited to the most valuable players to keep the search quick */
+   const big=m===3||(n===2&&m===2&&!together),gives=together?[move]:combos(big?[...new Set([...move,...mine.slice(0,12)])]:mine,n),gets=combos(big?theirs.slice(0,12):theirs,m);
+   for(const g of gives){if(move.length&&!g.some(x=>F.move.has(x)))continue;
     for(const h of gets){if(F.want!=='ALL'&&!h.some(x=>M.P[x].pos===F.want))continue;
-     /* skip bigger deals that only pad a smaller one that already works */
+     /* skip bigger deals that only pad a smaller one that already works without picks */
      if(good.some(d=>d.give.every(x=>g.includes(x))&&d.get.every(x=>h.includes(x))))continue;
-     const[x,y]=evaluate(M,[me,b],[new Set(g),new Set(h)],none);
-     if(x.score<.5||(F.partner==='clear'?y.score<.5:F.partner==='gain'?y.score<.05:y.score<=-.5))continue;
-     if(F.fair&&y.got<y.sent*.9)continue;
-     const d={b,give:g,get:h,me:x.score,them:y.score,got:y.got,sent:y.sent,rank:x.score+Math.min(x.score,y.score)-.2*(n+m-2)};good.push(d);all.push(d)}}}
+     const[x,y]=evaluate(M,[me,b],[new Set(g),new Set(h)],[[],[]]),t=balance(M,x,y,opts);
+     if(!t)continue;
+     const d={b,give:g,get:h,...t,rank:t.me+Math.min(t.me,t.them)-.2*(n+m-2)-.2*t.np};if(!t.np)good.push(d);all.push(d)}}}
   found.progress=`${k} of ${others.length} teams searched`;if(tab==='find')render();setTimeout(step)};
  setTimeout(step,30)}
 const stopSearch=()=>{searching++;found=null};
 function finderView(M){
  const mine=(S.data.rosters[M.L.teams[A].id]||[]).filter(x=>M.P[x]).sort((a,b)=>M.P[b].val-M.P[a].val);
- const names=ids=>ids.map(x=>`<b>${esc(M.P[x].name)}</b> <span class="mute">${esc(M.P[x].pos)} · ${f1(M.P[x].val)}</span>`).join('<br>');
+ const names=(ids,pk)=>ids.map(x=>`<b>${esc(M.P[x].name)}</b> <span class="mute">${esc(M.P[x].pos)} · ${vf(M.P[x].val)}</span>`).concat(pk.map(p=>`<b>Round ${p.r} pick</b> <span class="mute">mid · ${vf((1-M.w)*M.pick(p.r,p.s))}</span>`)).join('<br>');
+ const checks=(set,attr)=>`<div class="list">${mine.map(x=>`<label class="row"><input type="checkbox" data-${attr}="${esc(x)}" ${set.has(x)?'checked':''}><span>${esc(M.P[x].name)} <span class="mute">${esc(M.P[x].pos)}</span></span><b class="num">${vf(M.P[x].val)}</b></label>`).join('')}</div>`;
+ const rounds=(set,attr,title)=>`<div>${title}<br>${[1,2,3,4,5,6,7,8,9,10].map(n=>{const v=(1-M.w)*M.pick(n,'mid');return `<label class="chip"><input type="checkbox" data-${attr}="${n}" ${set.has(n)?'checked':''}> R${n} <span class="mute">${vf(v)}</span></label>`}).join('')}</div>`;
  const opt=(v,l,cur)=>`<option value="${esc(v)}" ${v===cur?'selected':''}>${esc(l)}</option>`;
  return `<div class="card"><h2>Find trades</h2>
 <div class="two"><label>Your team<br><select id="myteam" style="width:100%">${M.L.teams.map((t,i)=>opt(String(i),t.name,String(A))).join('')}</select></label>
 <label>Position you want back<br><select id="want" style="width:100%">${['ALL','QB','RB','WR','TE','PK','Def'].map(x=>opt(x,x==='ALL'?'Any':x,F.want)).join('')}</select></label>
-<label>Player you want to move<br><select id="shop" style="width:100%">${opt('','No particular player',F.shop)}${mine.map(x=>opt(x,M.P[x].name+' ('+M.P[x].pos+')',F.shop)).join('')}</select></label>
 <label>Deal size<br><select id="size" style="width:100%">${opt('one','1-for-1 only (fastest)',F.size)}${opt('all','Up to 2-for-2',F.size)}</select></label>
-<label>Your partner's result<br><select id="partner" style="width:100%">${opt('clear','Helps them (+0.5 or more)',F.partner)}${opt('gain','Gains at least a little',F.partner)}${opt('even','About even or better',F.partner)}</select></label></div>
+<label>Your partner's result<br><select id="partner" style="width:100%">${opt('clear','Helps them (+500 or more)',F.partner)}${opt('gain','Gains at least a little',F.partner)}${opt('even','About even or better',F.partner)}</select></label></div>
 <p><label><input type="checkbox" id="fair" ${F.fair?'checked':''}> Only offers that look fair to your partner (they get at least 90% of the value they send)</label></p>
-<details id="locks" ${locksOpen?'open':''}><summary>Players you will not trade (${F.lock.size})</summary><div class="list">${mine.map(x=>`<label class="row"><input type="checkbox" data-lock="${esc(x)}" ${F.lock.has(x)?'checked':''}><span>${esc(M.P[x].name)} <span class="mute">${esc(M.P[x].pos)}</span></span><b class="num">${f1(M.P[x].val)}</b></label>`).join('')}</div></details>
+<details id="moves" ${movesOpen?'open':''}><summary>Players you want to move (${F.move.size})</summary>${checks(F.move,'move')}
+<p><label>When several are checked <select id="mode"><option value="any" ${F.mode==='any'?'selected':''}>include at least one of them</option><option value="all" ${F.mode==='all'?'selected':''}>send all of them together</option></select></label></p></details>
+<details id="locks" ${locksOpen?'open':''}><summary>Players you will not trade (${F.lock.size})</summary>${checks(F.lock,'lock')}</details>
+<p><label><input type="checkbox" id="usePicks" ${F.usePicks?'checked':''}> Add draft picks when needed to balance a deal</label></p>
+${F.usePicks?`<p><label>Most picks added to a deal <select id="maxPicks">${[1,2].map(n=>`<option ${F.maxPicks===n?'selected':''}>${n}</option>`).join('')}</select></label></p>${rounds(F.sendR,'sendr','Rounds you could send')}${rounds(F.askR,'askr','Rounds you could ask for')}<p class="mute">Numbers are mid-round pick values at your current settings. Picks worth about 0 are not used. The app does not know who owns which picks, so check before offering.</p>`:''}
 <p><button class="pri" id="find">Find trades</button> <span class="mute">${found?.busy?esc(found.progress||'Searching…'):''}</span></p></div>
-${found&&!found.busy?(found.list.length?`<p class="mute">Showing the best ${found.list.length} of ${found.total} deals where you gain at least 0.5 and your partner meets your setting. Draft picks are not included.</p>`+found.list.map((d,i)=>`<div class="card"><div class="mute">With ${esc(M.L.teams[d.b].name)}</div><div class="two"><div><div class="mute">You send</div>${names(d.give)}</div><div><div class="mute">You get</div>${names(d.get)}</div></div><p>You <b class="up">${sg(d.me)}</b> · Partner <b class="${cls(d.them)}">${sg(d.them)}</b> <span class="mute">(partner value received ${f1(d.got)}, sent ${f1(d.sent)})</span></p><button data-open="${i}">Open in analyzer</button></div>`).join(''):'<div class="card">No deals meet these settings. Try "About even or better" for your partner, any position, up to 2-for-2, fewer locked players, or turn off the fairness filter.</div>'):''}`}
+${found&&!found.busy?(found.list.length?`<p class="mute">Showing the best ${found.list.length} of ${found.total} deals where you gain at least 500 and your partner meets your setting. ${F.usePicks?'Picks appear only where a deal needs them.':'Draft picks are not included.'}</p>`+found.list.map((d,i)=>`<div class="card"><div class="mute">With ${esc(M.L.teams[d.b].name)}</div><div class="two"><div><div class="mute">You send</div>${names(d.give,d.picks[0])}</div><div><div class="mute">You get</div>${names(d.get,d.picks[1])}</div></div><p>You <b class="up">${vs(d.me)}</b> · Partner <b class="${cls(d.them)}">${vs(d.them)}</b> <span class="mute">(partner value received ${vf(d.got)}, sent ${vf(d.sent)})</span></p><button data-open="${i}">Open in analyzer</button></div>`).join(''):'<div class="card">No deals meet these settings. Try "About even or better" for your partner, any position, up to 2-for-2, fewer locked players, turn on draft picks, or turn off the fairness filter.</div>'):''}`}
 
 /* ---------- views ---------- */
 function settings(){return `<div class="card two"><label>Keepers per team <input id="keep" type="number" min="1" max="30" value="${S.keepers}" style="width:80px"></label>
@@ -232,15 +255,15 @@ function side(M,i){
  const ti=i?B:A,ids=(S.data.rosters[M.L.teams[ti].id]||[]).filter(x=>M.P[x]).sort((a,b)=>M.P[b].val-M.P[a].val);
  return `<div class="card"><h2>${i?'Trade partner':'Your team'}</h2><select data-team="${i}" style="width:100%">${M.L.teams.map((t,k)=>`<option value="${k}" ${k===ti?'selected':''} ${k===(i?A:B)?'disabled':''}>${esc(t.name)}</option>`).join('')}</select>
 <div class="mute">Check the players this team sends away. Number shown is trade value.</div>
-<div class="list">${ids.map(x=>{const p=M.P[x],on=give[i].has(x);return `<label class="row ${on?'on':''}"><input type="checkbox" data-give="${i}" value="${esc(x)}" ${on?'checked':''}><span>${esc(p.name)} <span class="mute">${esc(p.pos)} ${esc(p.team)}${p.age?', '+p.age:''} · ${f1(p.ppg)} ppg${ODDS[code(p.team)]!=null?' · playoffs '+Math.round(chance(p.team))+'%, SB '+Math.round(sbChance(p.team))+'%':''}${p.note?' · '+p.note:''}</span></span><b class="num">${f1(p.val)}</b></label>`}).join('')||'<div class="row">No players on this roster.</div>'}</div>
+<div class="list">${ids.map(x=>{const p=M.P[x],on=give[i].has(x);return `<label class="row ${on?'on':''}"><input type="checkbox" data-give="${i}" value="${esc(x)}" ${on?'checked':''}><span>${esc(p.name)} <span class="mute">${esc(p.pos)} ${esc(p.team)}${p.age?', '+p.age:''} · ${f1(p.ppg)} ppg${ODDS[code(p.team)]!=null?' · playoffs '+Math.round(chance(p.team))+'%, SB '+Math.round(sbChance(p.team))+'%':''}${p.note?' · '+p.note:''}</span></span><b class="num">${vf(p.val)}</b></label>`}).join('')||'<div class="row">No players on this roster.</div>'}</div>
 <h3>Draft picks sent</h3><select id="r${i}" aria-label="Round">${[...Array(10)].map((_,r)=>`<option value="${r+1}">Round ${r+1}</option>`).join('')}</select> <select id="s${i}" aria-label="Slot"><option>early</option><option selected>mid</option><option>late</option></select> <button data-add="${i}">Add pick</button>
-<div>${picks[i].map((p,k)=>`<button class="chip" data-rm="${i}:${k}">Round ${p.r} ${p.s} (${f1((1-M.w)*M.pick(p.r,p.s))}) ✕</button>`).join('')}</div></div>`}
+<div>${picks[i].map((p,k)=>`<button class="chip" data-rm="${i}:${k}">Round ${p.r} ${p.s} (${vf((1-M.w)*M.pick(p.r,p.s))}) ✕</button>`).join('')}</div></div>`}
 function result(M){
  if(!give[0].size&&!give[1].size&&!picks[0].length&&!picks[1].length)return '<div class="card mute">Select players or picks to see the analysis.</div>';
  const r=evaluate(M);
- return `<div class="two">${r.map(x=>`<div class="card"><div class="mute">${esc(x.team.name)}</div><div class="big ${x.score>=.5?'up':x.score<=-.5?'dn':''}">${verdict(x.score)} (${sg(x.score)})</div>
-<table><tr><td>Starting lineup, points per game${S.boost||S.sbBoost?' (odds-weighted)':''}</td><td class="${cls(x.dl)}">${sg(x.dl)}</td></tr><tr><td>Keeper core value</td><td class="${cls(x.dk)}">${sg(x.dk)}</td></tr><tr><td>Draft pick value</td><td class="${cls(x.dp)}">${sg(x.dp)}</td></tr><tr><td>Total value received / sent</td><td>${f1(x.got)} / ${f1(x.sent)}</td></tr></table>
-<h3>Best keepers after trade</h3>${x.k1.map(p=>`<span class="chip">${x.k0.includes(p)?'':'🆕 '}${esc(p.name)} ${f1(p.fut)}</span>`).join('')}
+ return `<div class="two">${r.map(x=>`<div class="card"><div class="mute">${esc(x.team.name)}</div><div class="big ${x.score>=.5?'up':x.score<=-.5?'dn':''}">${verdict(x.score)} (${vs(x.score)})</div>
+<table><tr><td>Starting lineup, points per game${S.boost||S.sbBoost?' (odds-weighted)':''}</td><td class="${cls(x.dl)}">${sg(x.dl)}</td></tr><tr><td>Keeper core value</td><td class="${cls(x.dk)}">${vs(x.dk)}</td></tr><tr><td>Draft pick value</td><td class="${cls(x.dp)}">${vs(x.dp)}</td></tr><tr><td>Total value received / sent</td><td>${vf(x.got)} / ${vf(x.sent)}</td></tr></table>
+<h3>Best keepers after trade</h3>${x.k1.map(p=>`<span class="chip">${x.k0.includes(p)?'':'🆕 '}${esc(p.name)} ${vf(p.fut)}</span>`).join('')}
 ${x.k0.filter(p=>!x.k1.includes(p)).length?`<div class="mute">No longer in keeper core: ${x.k0.filter(p=>!x.k1.includes(p)).map(p=>esc(p.name)).join(', ')}</div>`:''}
 ${x.size?`<div class="mute">Roster ${x.size>0?'grows':'shrinks'} by ${Math.abs(x.size)}.${x.size>0?' A player may need to be cut.':''}</div>`:''}</div>`).join('')}</div>
 <div class="card mute">${r[0].score>=.5&&r[1].score>=.5?'Both teams improve, so this is a good offer to send.':r[0].score>=.5&&r[1].score<=-.5?'This favors you. Your partner may turn it down.':r[0].score<=-.5?'This makes your team worse under the current settings.':'The gain for your team is small or one side barely moves.'}</div>`}
@@ -250,14 +273,14 @@ function valuesView(M){
  return `<div class="card"><select id="pos" aria-label="Position">${['ALL',...new Set(Object.values(M.P).map(p=>p.pos))].map(x=>`<option ${x===posF?'selected':''}>${esc(x)}</option>`).join('')}</select>
 <p class="mute">If you disagree with a player's expected points per game (injury, new role, rookie), type your own number. Clear the box to reset.</p>
 <div class="scroll"><table><tr><th>Player</th><th>Age</th><th>Playoffs</th><th>Super Bowl</th><th>Expected ppg</th><th>This season</th><th>Keeper</th><th>Trade value</th></tr>
-${list.map(p=>`<tr><td>${esc(p.name)} <span class="mute">${esc(p.pos)} · ${esc(own[p.id]||'free agent')}</span></td><td>${p.age||'–'}</td><td>${ODDS[code(p.team)]!=null?Math.round(p.odds)+'%':'–'}</td><td>${ODDS[code(p.team)]!=null?Math.round(p.sbo)+'%':'–'}</td><td><input type="number" step="0.5" data-over="${esc(p.id)}" value="${p.ppg.toFixed(1)}" style="width:76px" aria-label="Expected points for ${esc(p.name)}"></td><td>${f1(p.vor)}</td><td>${f1(p.fut)}</td><td><b>${f1(p.val)}</b></td></tr>`).join('')}</table></div></div>`}
-const how=`<div class="card"><h2>How values work</h2><p><b>Expected ppg</b> is your league's average score per game. With last season loaded, the two years are blended, leaning on this year as games add up. Without it, players with under 4 games are marked down.</p>
+${list.map(p=>`<tr><td>${esc(p.name)} <span class="mute">${esc(p.pos)} · ${esc(own[p.id]||'free agent')}</span></td><td>${p.age||'–'}</td><td>${ODDS[code(p.team)]!=null?Math.round(p.odds)+'%':'–'}</td><td>${ODDS[code(p.team)]!=null?Math.round(p.sbo)+'%':'–'}</td><td><input type="number" step="0.5" data-over="${esc(p.id)}" value="${p.ppg.toFixed(1)}" style="width:76px" aria-label="Expected points for ${esc(p.name)}"></td><td>${vf(p.vor)}</td><td>${vf(p.fut)}</td><td><b>${vf(p.val)}</b></td></tr>`).join('')}</table></div></div>`}
+const how=`<div class="card"><h2>How values work</h2><p>Values, pick values and verdict scores are shown multiplied by 1,000. Points per game are shown as real points.</p><p><b>Expected ppg</b> is your league's average score per game. With last season loaded, the two years are blended, leaning on this year as games add up. Without it, players with under 4 games are marked down.</p>
 <p><b>This season</b> is points per game above a replacement player: the best one left at that position after every team fills a lineup.</p>
 <p><b>Keeper</b> applies an age adjustment (running backs decline soonest; kickers and defenses count for less), then compares running backs, receivers and tight ends with who would still be available after keepers and the draft fill every roster, so good backups have value. Quarterbacks, kickers and defenses are compared with the best non-starter, since backups there matter less.</p>
 <p><b>NFL playoff boost</b> raises a player's value above replacement by the boost times his NFL team's playoff chance. At +20%, a player on a certain playoff team gains 20% and one on a 50% team gains 10%. Players with no value above replacement do not change. Set it to 0 to turn it off.</p>
 <p><b>Super Bowl boost</b> works the same way using the team's chance to reach the Super Bowl, and adds to the playoff boost. At +25%, a team with a 36% chance adds 9%.</p>
 <p><b>Trade value</b> mixes the two using your priority slider. <b>The verdict</b> uses the change in your best starting lineup, your best keepers and picks, so a 3-for-1 deal does not win just by adding bench players. Empty lineup spots can be filled by the best free agents.</p>
-<p><b>Trade finder</b> checks each other team's top 20 players for 1-for-1, 2-for-1 and 1-for-2 deals, and the top 12 for 2-for-2. It shows up to 3 deals per team and ignores draft picks.</p>
+<p><b>Trade finder</b> checks each other team's top 20 players for 1-for-1, 2-for-1 and 1-for-2 deals, and the top 12 for 2-for-2. It shows up to 3 deals per team and adds draft picks only if you turn that on.</p>
 <p><b>Picks</b> are worth the player likely to be available at that spot after all keepers are removed.</p>
 <p class="mute">The age adjustments and verdict cutoffs are rules of thumb, not tested forecasts. The app does not know about schedules, injuries or news.</p></div>`;
 const M_id=i=>S.data.league?.teams[i]?.id;
@@ -281,7 +304,7 @@ function render(){
  $('#view').innerHTML=h;document.querySelectorAll('.list').forEach((e,i)=>e.scrollTop=sc[i]||0);scrollTo(0,y)}
 document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;const d=t.dataset;
  if(t.id==='find')return findTrades();
- if(d.open){const x=found.list[+d.open];B=x.b;give=[new Set(x.give),new Set(x.get)];picks=[[],[]];tab='trade';render();scrollTo(0,0);return}
+ if(d.open){const x=found.list[+d.open];B=x.b;give=[new Set(x.give),new Set(x.get)];picks=x.picks.map(a=>a.map(p=>({...p})));tab='trade';render();scrollTo(0,0);return}
  if(!d.tab&&!d.add&&!d.rm)stopSearch();
  if(d.tab)tab=d.tab;else if(d.add){const i=+d.add;picks[i].push({r:+$('#r'+i).value,s:$('#s'+i).value})}
  else if(d.rm){const[i,k]=d.rm.split(':');picks[i].splice(k,1)}
@@ -292,17 +315,21 @@ document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)r
  else if(d.reset){if(d.reset==='sb'){S.sb={};delete S.sbDate}else{S.odds={};delete S.oddsDate}pending=null;save()}
  else if(t.id==='wipe'){if(t.textContent!=='Tap again to clear'){t.textContent='Tap again to clear';return}S={...DEF,data:{},over:{}};give=[new Set(),new Set()];picks=[[],[]];msg={};save()}
  else return;render()});
-document.addEventListener('toggle',e=>{if(e.target.id==='locks')locksOpen=e.target.open},true);
+document.addEventListener('toggle',e=>{if(e.target.id==='locks')locksOpen=e.target.open;if(e.target.id==='moves')movesOpen=e.target.open},true);
 document.addEventListener('change',e=>{const t=e.target,d=t.dataset;
  if(d.file){const f=t.files[0];if(f)f.text().then(x=>load(d.file,x));return}
  if(d.paste){if(t.value.trim())load(d.paste,t.value);return}
- if(['want','shop','size','partner','fair','myteam'].includes(t.id)||d.lock){stopSearch();
-  if(t.id==='fair')F.fair=t.checked;else if(d.lock)F.lock[t.checked?'add':'delete'](d.lock);
-  else if(t.id==='myteam'){A=+t.value;S.my=M_id(A);F.shop='';F.lock=new Set();give=[new Set(),new Set()];picks=[[],[]];save()}else F[t.id]=t.value;
+ if(['want','mode','size','partner','fair','myteam','usePicks','maxPicks'].includes(t.id)||d.lock||d.move||d.sendr||d.askr){stopSearch();
+  if(t.id==='fair'||t.id==='usePicks')F[t.id]=t.checked;
+  else if(d.lock){F.lock[t.checked?'add':'delete'](d.lock);if(t.checked)F.move.delete(d.lock)}
+  else if(d.move){F.move[t.checked?'add':'delete'](d.move);if(t.checked)F.lock.delete(d.move)}
+  else if(d.sendr||d.askr)F[d.sendr?'sendR':'askR'][t.checked?'add':'delete'](+(d.sendr||d.askr));
+  else if(t.id==='maxPicks')F.maxPicks=+t.value;
+  else if(t.id==='myteam'){A=+t.value;S.my=M_id(A);F.move=new Set();F.lock=new Set();give=[new Set(),new Set()];picks=[[],[]];save()}else F[t.id]=t.value;
   return render()}
  if(!d.give&&!d.team)stopSearch();
  if(d.give){give[+d.give][t.checked?'add':'delete'](t.value)}
- else if(d.team){const i=+d.team;if(i)B=+t.value;else{A=+t.value;S.my=M_id(A);F.shop='';F.lock=new Set();stopSearch();save()}give[i]=new Set();picks[i]=[]}
+ else if(d.team){const i=+d.team;if(i)B=+t.value;else{A=+t.value;S.my=M_id(A);F.move=new Set();F.lock=new Set();stopSearch();save()}give[i]=new Set();picks[i]=[]}
  else if(d.over){if(t.value==='')delete S.over[d.over];else S.over[d.over]=Math.max(0,+t.value)}
  else if(t.id==='keep'){S.keepers=Math.max(1,Math.round(+t.value)||1);S.kset=true}
  else if(t.id==='now')S.now=+t.value;
