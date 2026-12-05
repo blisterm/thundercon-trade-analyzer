@@ -45,7 +45,7 @@ const sbChance=t=>{const c=code(t);return S.sb?.[c]??SBODDS[c]??0};
 const DEF={done:[],labels:{me:[],them:[]},cut:{mild:500,clear:2000},method:'vor',rounds:9,rookies:[],disc:20,youth:10,chart:{},keepers:11,now:25,boost:20,odds:{},sbBoost:25,sb:{},url:'',data:{},over:{},demo:false};
 let S={...DEF};try{S={...DEF,...JSON.parse(localStorage.getItem(KEY)||'{}')}}catch(e){}
 if(!S.kset)S.keepers=11;
-let tab=S.data.rosters?'trade':'data',A=0,B=1,give=[new Set(),new Set()],picks=[[],[]],q=['',''],msg={},posF='ALL',locksOpen=false,movesOpen=false;
+let tab=S.data.rosters?'trade':'data',A=0,B=1,give=[new Set(),new Set()],picks=[[],[]],q=['',''],msg={},posF='ALL',teamF='ALL',locksOpen=false,movesOpen=false;
 let auto=null;
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){msg.save='This browser could not save your data, so you will need to load it again next time.'}};
 const $=s=>document.querySelector(s);
@@ -384,11 +384,13 @@ function compare(){
  return `<div class="card"><h2>This trade under each method</h2><div class="scroll"><table><tr><th>Method</th><th>${esc(t[A].name)}</th><th>${esc(t[B].name)}</th></tr>${rows}</table></div><p class="mute">A result that holds across methods is more trustworthy. Compare the verdicts more than the exact numbers, since each method measures value differently.</p></div>`}
 function valuesView(M){
  const own={};M.L.teams.forEach(t=>(S.data.rosters[t.id]||[]).forEach(x=>own[x]=t.name));
- const list=Object.values(M.P).filter(p=>posF==='ALL'||p.pos===posF).sort((a,b)=>b.val-a.val).slice(0,150);
- return `<div class="card"><select id="pos" aria-label="Position">${['ALL',...new Set(Object.values(M.P).map(p=>p.pos))].map(x=>`<option ${x===posF?'selected':''}>${esc(x)}</option>`).join('')}</select>
+ if(teamF!=='ALL'&&teamF!=='FA'&&!M.L.teams.some(t=>t.id===teamF))teamF='ALL';
+ const holder={};M.L.teams.forEach(t=>(S.data.rosters[t.id]||[]).forEach(x=>holder[x]=t.id));
+ const list=Object.values(M.P).filter(p=>(posF==='ALL'||p.pos===posF)&&(teamF==='ALL'||(teamF==='FA'?!holder[p.id]:holder[p.id]===teamF))).sort((a,b)=>b.val-a.val).slice(0,150);
+ return `<div class="card"><select id="teamf" aria-label="Team"><option value="ALL">All teams</option>${M.L.teams.map(t=>`<option value="${esc(t.id)}" ${t.id===teamF?'selected':''}>${esc(t.name)}</option>`).join('')}<option value="FA" ${teamF==='FA'?'selected':''}>Free agents</option></select> <select id="pos" aria-label="Position">${['ALL',...new Set(Object.values(M.P).map(p=>p.pos))].map(x=>`<option ${x===posF?'selected':''}>${esc(x)}</option>`).join('')}</select>
 <p class="mute">If you disagree with a player's expected points per game (injury, new role, rookie), type your own number. Clear the box to reset.</p>
 <div class="scroll"><table><tr><th>Player</th><th>Age</th><th>Playoffs</th><th>Super Bowl</th><th>Expected ppg</th><th>This season</th><th>Keeper</th><th>Trade value</th></tr>
-${list.map(p=>`<tr><td>${esc(p.name)} <span class="mute">${esc(p.pos)} · ${esc(own[p.id]||'free agent')}</span></td><td>${p.age||'–'}</td><td>${ODDS[code(p.team)]!=null?Math.round(p.odds)+'%':'–'}</td><td>${ODDS[code(p.team)]!=null?Math.round(p.sbo)+'%':'–'}</td><td><input type="number" step="0.5" data-over="${esc(p.id)}" value="${p.ppg.toFixed(1)}" style="width:76px" aria-label="Expected points for ${esc(p.name)}"></td><td>${vf(p.vor)}</td><td>${vf(p.fut)}</td><td><b>${vf(p.val)}</b></td></tr>`).join('')}</table></div></div>`}
+${list.map(p=>`<tr><td>${esc(p.name)} <span class="mute">${esc(p.pos)} · ${esc(own[p.id]||'free agent')}</span></td><td>${p.age||'–'}</td><td>${ODDS[code(p.team)]!=null?Math.round(p.odds)+'%':'–'}</td><td>${ODDS[code(p.team)]!=null?Math.round(p.sbo)+'%':'–'}</td><td><input type="number" step="0.5" data-over="${esc(p.id)}" value="${p.ppg.toFixed(1)}" style="width:76px" aria-label="Expected points for ${esc(p.name)}"></td><td>${vf(p.vor)}</td><td>${vf(p.fut)}</td><td><b>${vf(p.val)}</b></td></tr>`).join('')}</table></div>${list.length?'':'<p class="mute">No players match these choices.</p>'}</div>`}
 const how=`<div class="card"><h2>How values work</h2><p>Values, pick values and verdict scores are shown multiplied by 1,000. Points per game are shown as real points.</p><p><b>Expected ppg</b> is your league's average score per game. With last season loaded, the two years are blended, leaning on this year as games add up. Without it, players with under 4 games are marked down.</p>
 <p><b>Valuation method</b> sets how This season and Keeper values are measured:</p>
 <p><b>Value over replacement</b>: points per game above the best player left at that position after every team fills a lineup (keeper bar for RB, WR and TE is deeper, as below).<br><b>Over waiver wire + depth</b>: points above the average of the three best free agents at the position, plus 10% of all his points.<br><b>Points per game</b>: his average as it is. It favors quarterbacks and deals that collect more players or picks.<br><b>Standard scores</b>: how far he is from the average rostered player at his position, relative to the spread. Players more than one spread below average are 0. Kickers and defenses count half.</p>
@@ -479,7 +481,8 @@ document.addEventListener('change',e=>{const t=e.target,d=t.dataset;
  else if(d.sb){S.sb={...S.sb};if(t.value==='')delete S.sb[d.sb];else S.sb[d.sb]=Math.min(100,Math.max(0,+t.value))}
  else if(d.odds){S.odds={...S.odds};if(t.value==='')delete S.odds[d.odds];else S.odds[d.odds]=Math.min(100,Math.max(0,+t.value))}
  else if(t.id==='url')S.url=t.value.trim();
- else if(t.id==='pos')posF=t.value;else return;
+ else if(t.id==='pos')posF=t.value;
+ else if(t.id==='teamf')teamF=t.value;else return;
  save();render()});
 render();
 /* on the GitHub website, a daily job saves data.json next to this page */
