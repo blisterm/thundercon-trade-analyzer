@@ -390,7 +390,8 @@ function render(){
  else if(!M||M.T<2)h+=need;
  else{if(!M.L.teams[A])A=0;if(!M.L.teams[B]||A===B)B=A?0:1;
   h+=`<div class="mute" style="margin-top:10px">${esc(M.L.name)}</div>`+settings();
-  h+=tab==='trade'?`<div class="two">${side(M,0)}${side(M,1)}</div>${result(M)}${give[0].size||give[1].size||picks[0].length||picks[1].length?compare():''}`:tab==='find'?finderView(M):valuesView(M)}
+  const picked=give[0].size||give[1].size||picks[0].length||picks[1].length;
+  h+=tab==='trade'?`<p><button id="cleartrade" ${picked?'':'disabled style="opacity:.5;cursor:default"'}>Clear current trade</button></p><div class="two">${side(M,0)}${side(M,1)}</div>${result(M)}${give[0].size||give[1].size||picks[0].length||picks[1].length?compare():''}`:tab==='find'?finderView(M):valuesView(M)}
  const sc=[...document.querySelectorAll('.list')].map(e=>e.scrollTop),y=scrollY;
  $('#view').innerHTML=h;document.querySelectorAll('.list').forEach((e,i)=>e.scrollTop=sc[i]||0);scrollTo(0,y)}
 document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;const d=t.dataset;
@@ -403,6 +404,7 @@ document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)r
  else if(t.id==='saverookies'){const x=readRookies($('#rookietext').value);if(x.list.length){S.rookies=x.list;rookieDraft=x.bad.length?$('#rookietext').value:null;rookieMsg='Applied '+x.list.length+' rookies.'+(x.bad.length?' Skipped (no position found): '+x.bad.slice(0,5).join(' | '):'');save()}else{rookieDraft=$('#rookietext').value;rookieMsg='No rookies found. Use: name, position, points.'}}
  else if(t.id==='clearrookies'){S.rookies=[];rookieDraft=null;rookieMsg='';save()}
  else if(t.id==='resetchart'){S.chart={...S.chart,[S.method]:{}};save()}
+ else if(t.id==='cleartrade'){give=[new Set(),new Set()];picks=[[],[]]}
  else if(t.id==='resetsteps'){S.done=[];save()}
  else if(t.id==='readodds'){draft=$('#oddstext').value;const x=readOdds(draft,col);pending=Object.keys(x).length?x:null;oddsMsg=pending?'':'No team percentages found in that position. Copy text that shows team names next to percentages (not +150 style betting odds).'}
  else if(t.id==='applyodds'){const today=new Date().toLocaleDateString();if(kind==='sb'){S.sb={...S.sb,...pending};S.sbDate=today}else{S.odds={...S.odds,...pending};S.oddsDate=today}pending=null;draft='';oddsMsg='';save()}
