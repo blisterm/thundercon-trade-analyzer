@@ -433,6 +433,8 @@ document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)r
  else if(t.id==='wipe'){if(t.textContent!=='Tap again to clear'){t.textContent='Tap again to clear';return}S={...DEF,data:{},over:{}};give=[new Set(),new Set()];picks=[[],[]];msg={};save()}
  else return;render()});
 document.addEventListener('toggle',e=>{if(e.target.id==='locks')locksOpen=e.target.open;if(e.target.id==='moves')movesOpen=e.target.open},true);
+/* save the league address as it is typed, so closing or refreshing the page does not lose it */
+document.addEventListener('input',e=>{if(e.target.id==='url'){S.url=e.target.value.trim();save()}});
 document.addEventListener('change',e=>{const t=e.target,d=t.dataset;
  if(d.label){const[w,k]=d.label.split(':'),l=[...S.labels[w]];l[+k]=t.value.trim();S.labels={...S.labels,[w]:l};save();return render()}
  if(t.id==='cutmild'||t.id==='cutclear'){const next={...S.cut,[t.id==='cutmild'?'mild':'clear']:Math.round(+t.value)};
@@ -473,7 +475,7 @@ render();
 if(/^https?:$/.test(location.protocol))fetch('data.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(j=>{
  const d=j?.data;if(!d?.league?.teams||!d.rosters||!d.players||!d.avg)return;
  const first=!S.data.rosters||S.demo;if(S.demo)S.over={};
- stopSearch();restored=false;S.data=d;S.demo=false;auto=new Date(j.updated);if(first){tab='trade';A=0;B=1}
+ stopSearch();restored=false;S.data=d;S.demo=false;if(parseUrl(d.url||''))S.url=d.url;auto=new Date(j.updated);if(first){tab='trade';A=0;B=1}
  give=[new Set(),new Set()];save();render()}).catch(()=>{});
 </script>
 </body></html>

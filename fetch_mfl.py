@@ -145,6 +145,8 @@ def main(output):
         return export(server, season, number, apikey, **params)
 
     data = build(get, year)
+    # rebuilt from its parts, so nothing else pasted into the secret (such as a key) is published
+    data["url"] = f"https://{host}/{year}/home/{league_id}"
     with open(output, "w", encoding="utf-8") as handle:
         json.dump({"updated": datetime.now(timezone.utc).isoformat(), "data": data}, handle, separators=(",", ":"))
     print(f"Saved {len(data['rosters'])} rosters and {len(data['players'])} players.")
