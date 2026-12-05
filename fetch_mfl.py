@@ -74,6 +74,17 @@ def scores(body):
     return out
 
 
+def standings(body):
+    """Wins, losses, ties and points for each franchise."""
+    out = {}
+    for f in many((body.get("leagueStandings") or {}).get("franchise")):
+        if "h2hw" in f and "h2hl" in f:
+            out[f["id"]] = [float(f.get(k) or 0) for k in ("h2hw", "h2hl", "h2ht", "pf")]
+    if not out:
+        raise MFLError("no win-loss records found")
+    return out
+
+
 def previous_season(league, year):
     """Where last season's league lives, if MFL's league history says. Leagues can change server or ID."""
     for entry in many((league.get("history") or {}).get("league")):
@@ -99,6 +110,7 @@ def build(get, year, today=None):
         "teams": [{"id": f["id"], "name": clean(f.get("name")) or f["id"]}
                   for f in many(league["franchises"]["franchise"])],
         "count": int(starters.get("count") or 9),
+        "lastWeek": int(league.get("lastRegularSeasonWeek") or 0),
         "pos": positions}}
     data["rosters"] = {f["id"]: [p["id"] for p in many(f.get("player"))]
                        for f in many(get(year, TYPE="rosters")["rosters"].get("franchise"))}
@@ -124,6 +136,11 @@ def build(get, year, today=None):
         data["scoresFrom"] = year - 1
     else:
         raise MFLError(f"MFL returned no {year} scores after the season should have started.")
+    if not data.get("scoresFrom"):  # no standings to show before the season starts
+        try:
+            data["standings"] = standings(get(year, TYPE="leagueStandings"))
+        except (MFLError, KeyError, ValueError) as err:
+            print(f"Warning: standings skipped ({err})")
     wanted = {i for ids in data["rosters"].values() for i in ids} | set(data["avg"]) | set(data.get("prior", {}))
     players = {}
     for p in many(get(year, TYPE="players", DETAILS=1)["players"].get("player")):

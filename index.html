@@ -42,7 +42,7 @@ const ALIAS={GBP:'GB',KCC:'KC',NEP:'NE',NOS:'NO',SFO:'SF',TBB:'TB',LVR:'LV',OAK:
 const code=t=>ALIAS[String(t).toUpperCase()]||String(t).toUpperCase();
 const chance=t=>{const c=code(t);return S.odds?.[c]??ODDS[c]??0};
 const sbChance=t=>{const c=code(t);return S.sb?.[c]??SBODDS[c]??0};
-const DEF={done:[],labels:{me:[],them:[]},cut:{mild:500,clear:2000},method:'vor',rounds:9,rookies:[],disc:20,youth:10,chart:{},keepers:11,now:25,boost:20,odds:{},sbBoost:25,sb:{},url:'',data:{},over:{},demo:false};
+const DEF={done:[],spots:1,lastWeek:0,bands:{hi:60,lo:20},labels:{me:[],them:[]},cut:{mild:500,clear:2000},method:'vor',rounds:9,rookies:[],disc:20,youth:10,chart:{},keepers:11,now:25,boost:20,odds:{},sbBoost:25,sb:{},url:'',data:{},over:{},demo:false};
 let S={...DEF};try{S={...DEF,...JSON.parse(localStorage.getItem(KEY)||'{}')}}catch(e){}
 if(!S.kset)S.keepers=11;
 let tab=S.data.rosters?'trade':'data',A=0,B=1,give=[new Set(),new Set()],picks=[[],[]],q=['',''],msg={},posF='ALL',teamF='ALL',locksOpen=false,movesOpen=false;
@@ -150,14 +150,53 @@ let cutMsg='';
 
 /* ---------- NFL week ---------- */
 /* Weeks run Tuesday to Monday, with Week 1 beginning the Tuesday after Labor Day. Checked against the 2026 schedule; later years are estimates. */
-function nflWeek(now=new Date()){
+function nflNow(now=new Date()){
  const day=(y,m,d)=>Date.UTC(y,m,d)/864e5,today=day(now.getFullYear(),now.getMonth(),now.getDate());
  const start=y=>day(y,8,1)+(8-new Date(Date.UTC(y,8,1)).getUTCDay())%7+1;
  let year=now.getFullYear();if(today<start(year))year--;
- const week=Math.floor((today-start(year))/7)+1,note=year>2026?' (estimated)':'';
+ return{year,week:Math.floor((today-start(year))/7)+1}}
+function nflWeek(now=new Date()){
+ const{year,week}=nflNow(now),note=year>2026?' (estimated)':'';
  if(week<=18)return `NFL Week ${week} of 18 · ${year} season${note}`;
  if(week<=23)return `NFL playoffs · ${year} season${note}`;
  return `NFL offseason · ${year+1} Week 1 has not started`}
+
+/* ---------- standings and title contention ---------- */
+const lastWeek=()=>S.lastWeek||S.data.league?.lastWeek||14;
+const weeksLeft=()=>Math.max(0,Math.min(lastWeek(),lastWeek()-nflNow().week+1));
+/* chance of closing g games over n weeks if both teams win each remaining game half the time; a dead tie counts as 50% */
+function catchUp(g,n){
+ if(!n)return g<0?1:g>0?0:.5;
+ let c=Math.pow(.5,2*n),p=0;
+ for(let x=0;x<=2*n;x++){const gain=x-n;p+=gain>g?c:gain===g?c/2:0;c=c*(2*n-x)/(x+1)}
+ return p}
+const gb=(a,b)=>((a[0]-b[0])+(b[1]-a[1]))/2; /* games that record b trails record a */
+function contention(){
+ const st=S.data.standings,teams=S.data.league?.teams;if(!st||!teams)return null;
+ const pct=r=>(r[0]+r[2]/2)/Math.max(1,r[0]+r[1]+r[2]);
+ const rows=teams.filter(t=>st[t.id]).map(t=>({t,r:st[t.id]})).sort((a,b)=>pct(b.r)-pct(a.r)||b.r[3]-a.r[3]);
+ if(rows.length<2)return null;
+ const spots=Math.min(S.spots,rows.length-1),n=weeksLeft();
+ rows.forEach((x,i)=>{
+  /* a team holding a spot is measured against the first team outside; everyone else against the last spot */
+  const target=rows[i<spots?spots:spots-1].r;
+  x.back=Math.max(0,gb(rows[0].r,x.r));x.gap=gb(target,x.r);x.p=catchUp(x.gap,n);x.rank=i+1;
+  x.status=x.p*100>=S.bands.hi?'Contending':x.p*100>=S.bands.lo?'On the bubble':'Out of the race'});
+ return{rows,n,spots}}
+const pc=p=>p>0&&p<.005?'<1%':p<1&&p>.995?'>99%':Math.round(p*100)+'%';
+const badge=x=>`<span class="${x.status==='Contending'?'up':x.status==='Out of the race'?'dn':''}"><b>${x.status}</b> (${pc(x.p)})</span>`;
+function standingsLine(id){const x=contention()?.rows.find(r=>r.t.id===id);return x?`<div>${badge(x)} <span class="mute">${x.r[0]}-${x.r[1]}${x.r[2]?'-'+x.r[2]:''}, ${x.back} GB</span></div>`:''}
+function standingsView(){
+ const c=contention();
+ const set=`<div class="card"><h2>Contention settings</h2><div class="two"><label>Teams that reach your title playoffs<br><input id="spots" type="number" min="1" max="32" value="${S.spots}" style="width:90px"></label>
+<label>Last week of your regular season<br><input id="lastweek" type="number" min="1" max="18" value="${lastWeek()}" style="width:90px"></label>
+<label>Contending at or above (%)<br><input id="bandhi" type="number" min="1" max="100" value="${S.bands.hi}" style="width:90px"></label>
+<label>Out of the race below (%)<br><input id="bandlo" type="number" min="0" max="99" value="${S.bands.lo}" style="width:90px"></label></div>
+<p class="mute">With 1 playoff team, the chance is of finishing first. Raise it to match your league.</p></div>`;
+ if(!c)return set+'<div class="card">No standings loaded. On your GitHub site they arrive with the daily update (upload the newest fetch_mfl.py). Otherwise, paste the standings export on the League data tab. There are none before the season starts.</div>';
+ return set+`<div class="card"><h2>Title contention</h2><p>${c.n?`<b>${c.n}</b> regular-season week${c.n>1?'s':''} left, counting this one.`:'<b>The regular season is over.</b> Chances now reflect final position only.'}</p>
+<div class="scroll"><table><tr><th>Team</th><th>W-L-T</th><th>GB leader</th><th>Chance</th><th>Status</th></tr>${c.rows.map(x=>`<tr${x.rank===c.spots?' style="border-bottom:2px solid var(--acc)"':''}><td>${x.rank}. ${esc(x.t.name)}</td><td>${x.r[0]}-${x.r[1]}-${x.r[2]}</td><td>${x.back||'–'}</td><td>${pc(x.p)}</td><td>${badge(x).replace(/ \([^)]*\)<\/span>$/,'</span>')}</td></tr>`).join('')}</table></div>
+<p class="mute">The line marks the last playoff spot. The chance is an estimate from games back and weeks left only: it assumes one game a week, evenly matched teams, and compares each team with just the team at the cutoff. It ignores schedules, divisions, tiebreakers and the playoffs themselves, so it tends to be generous when several teams are bunched together.</p></div>`}
 
 /* ---------- import ---------- */
 const SLOTS=[
@@ -166,7 +205,8 @@ const SLOTS=[
  ['players','Player list','TYPE=players&DETAILS=1',true],
  ['avg','Average points per game','TYPE=playerScores&W=AVG',true],
  ['ytd','Season total points (shows games played)','TYPE=playerScores&W=YTD',false],
- ['prior','Last season average (helps with injured players)','TYPE=playerScores&W=AVG',false]];
+ ['prior','Last season average (helps with injured players)','TYPE=playerScores&W=AVG',false],
+ ['standings','League standings (for title contention)','TYPE=leagueStandings',false]];
 function parseUrl(u){const h=u.match(/(?:https?:\/\/)?([\w.-]*myfantasyleague\.com)\/(\d{4})\//i);const l=u.match(/\/(?:home|options)\/(\d+)|[?&]L=(\d+)/i);return h&&l?{host:h[1],year:+h[2],id:l[1]||l[2]}:null}
 function link(slot){const p=parseUrl(S.url);if(!p)return null;const y=slot[0]==='prior'?p.year-1:p.year;return `https://${p.host}/${y}/export?${slot[2]}&L=${p.id}&JSON=1`}
 const clean=s=>String(s||'').replace(/<[^>]*>/g,'').trim();
@@ -178,11 +218,12 @@ function parse(kind,text){
  if(j.error)throw Error('MyFantasyLeague returned an error: '+clean(j.error.$t||JSON.stringify(j.error)));
  let out;
  if(kind==='league'){const l=j.league;if(!l?.franchises)throw Error('This is not the league settings export.');
-  out={name:clean(l.name),teams:arr(l.franchises.franchise).map(f=>({id:f.id,name:clean(f.name)||f.id})),count:+l.starters?.count||9,
+  out={lastWeek:+l.lastRegularSeasonWeek||0,name:clean(l.name),teams:arr(l.franchises.franchise).map(f=>({id:f.id,name:clean(f.name)||f.id})),count:+l.starters?.count||9,
   pos:arr(l.starters?.position).map(p=>{const [lo,hi]=String(p.limit).split('-').map(Number);return{names:p.name.split(/[+|]/),min:lo,max:hi??lo}})}}
  else if(kind==='rosters'){if(!j.rosters)throw Error('This is not the rosters export.');out={};arr(j.rosters.franchise).forEach(f=>out[f.id]=arr(f.player).map(p=>p.id))}
  else if(kind==='players'){if(!j.players)throw Error('This is not the player list export.');out={};
   arr(j.players.player).forEach(p=>{if(!/^(QB|RB|WR|TE|PK|PN|Def|DT|DE|LB|CB|S)$/.test(p.position))return;const n=clean(p.name).split(', ');out[p.id]=[n.length>1?n[1]+' '+n[0]:n[0],p.position,p.team||'FA',+p.birthdate||0]})}
+ else if(kind==='standings'){out={};arr(j.leagueStandings?.franchise).forEach(f=>{if(f.h2hw!=null&&f.h2hl!=null)out[f.id]=[+f.h2hw||0,+f.h2hl||0,+f.h2ht||0,+f.pf||0]});if(!Object.keys(out).length)throw Error('This is not a standings export with win-loss records.')}
  else{if(!j.playerScores)throw Error('This is not a player scores export.');out={};arr(j.playerScores.playerScore).forEach(p=>{if(p.score!==''&&!isNaN(+p.score))out[p.id]=+p.score});if(!Object.keys(out).length)throw Error('The export holds no scores.')}
  return out}
 function load(kind,text){stopSearch();try{const d=parse(kind,text);if(S.demo){S.data={};S.demo=false;S.over={}}S.data[kind]=d;msg[kind]='';if(kind==='league'){A=0;B=1}give=[new Set(),new Set()];picks=[[],[]];save()}catch(e){msg[kind]=e.message}render()}
@@ -193,6 +234,7 @@ function demo(){stopSearch();restored=false;
  spec.forEach(([p,c,top])=>{for(let i=0;i<c;i++){const id='d'+n++;const v=Math.max(2,top*(1-.75*i/c)+((i*7)%5-2)*.4);d.players[id]=[`Sample ${p} ${i+1}`,p,'FA',Date.UTC(2026-22-(i*5)%11,3,1)/1000];d.avg[id]=+v.toFixed(1);d.ytd[id]=+(v*(12-(i%9==4?6:0))).toFixed(1);d.rosters['t'+((Math.floor(i/10)%2?9-i%10:i%10)+(p==='WR'?3:p==='TE'?7:0))%10].push(id)}});
  spec.forEach(([p,c,top])=>{for(let i=0;i<10;i++){const id='f'+n++;d.players[id]=[`Sample free ${p} ${i+1}`,p,'FA',0];d.avg[id]=+Math.max(.5,top*(/PK|Def/.test(p)?.75:.4)-i*(/PK|Def/.test(p)?.3:.5)).toFixed(1);d.ytd[id]=+(d.avg[id]*12).toFixed(1)}});
  Object.values(d.players).forEach((x,i)=>x[2]=Object.keys(ODDS)[(i*7)%32]);
+ d.standings={};teams.forEach((t,i)=>{const w=[10,9,8,8,7,6,5,4,2,1][i];d.standings[t.id]=[w,12-w,0,1500-i*20]});d.league.lastWeek=14;
  S.data=d;S.demo=true;S.over={};A=0;B=1;give=[new Set(),new Set()];picks=[[],[]];tab='trade';save();render()}
 
 /* ---------- valuation ---------- */
@@ -365,6 +407,7 @@ ${l?`<a href="${esc(l)}" target="_blank" rel="noopener" style="color:var(--acc)"
 function side(M,i){
  const ti=i?B:A,ids=(S.data.rosters[M.L.teams[ti].id]||[]).filter(x=>M.P[x]).sort((a,b)=>M.P[b].val-M.P[a].val);
  return `<div class="card"><h2>${i?'Trade partner':'Your team'}</h2><select data-team="${i}" style="width:100%">${M.L.teams.map((t,k)=>`<option value="${k}" ${k===ti?'selected':''} ${k===(i?A:B)?'disabled':''}>${esc(t.name)}</option>`).join('')}</select>
+${standingsLine(M.L.teams[ti].id)}
 <div class="mute">Check the players this team sends away. Number shown is trade value.</div>
 <div class="list">${ids.map(x=>{const p=M.P[x],on=give[i].has(x);return `<label class="row ${on?'on':''}"><input type="checkbox" data-give="${i}" value="${esc(x)}" ${on?'checked':''}><span>${esc(p.name)} <span class="mute">${esc(p.pos)} ${esc(p.team)}${p.age?', '+p.age:''} · ${f1(p.ppg)} ppg${ODDS[code(p.team)]!=null?' · playoffs '+Math.round(chance(p.team))+'%, SB '+Math.round(sbChance(p.team))+'%':''}${p.note?' · '+p.note:''}</span></span><b class="num">${vf(p.val)}</b></label>`}).join('')||'<div class="row">No players on this roster.</div>'}</div>
 <h3>Draft picks sent</h3><select id="r${i}" aria-label="Round">${[...Array(S.rounds)].map((_,r)=>`<option value="${r+1}">Round ${r+1}</option>`).join('')}</select> <select id="s${i}" aria-label="Slot"><option>early</option><option selected>mid</option><option>late</option></select> <button data-add="${i}">Add pick</button>
@@ -408,7 +451,7 @@ let restored=false;
 function render(){
  const M=model();
  if(M&&!restored){restored=true;const i=M.L.teams.findIndex(t=>t.id===S.my);if(i>=0){A=i;if(B===A)B=A?0:1}}
- $('#nav').innerHTML=[['data','League data'],['trade','Analyze trade'],['find','Trade finder'],['values','Player values'],['draft','Draft picks'],['season','2027 switch'],['settings','Settings'],['odds','NFL odds'],['how','How it works']].map(([k,n])=>`<button data-tab="${k}" aria-selected="${tab===k}">${n}</button>`).join('');
+ $('#nav').innerHTML=[['data','League data'],['trade','Analyze trade'],['find','Trade finder'],['values','Player values'],['standings','Standings'],['draft','Draft picks'],['season','2027 switch'],['settings','Settings'],['odds','NFL odds'],['how','How it works']].map(([k,n])=>`<button data-tab="${k}" aria-selected="${tab===k}">${n}</button>`).join('');
  let h='';
  if(auto&&!S.demo){const old=(Date.now()-auto)/864e5>2;h+=`<div class="card ${old?'dn':'mute'}">MFL data updated automatically on ${esc(auto.toLocaleString())}.${S.data.scoresFrom?' No games yet this season, so scores are from '+esc(S.data.scoresFrom)+'.':''}${old?' This is more than two days old. Check the Actions tab on GitHub.':''}</div>`}
  if(S.demo)h+='<div class="card"><b>Sample data:</b> these teams and players are made up.</div>';
@@ -417,6 +460,7 @@ function render(){
  if(tab==='data')h+=dataView();else if(tab==='how')h+=how;
  else if(tab==='odds')h+=oddsView();
  else if(tab==='draft')h+=draftView();
+ else if(tab==='standings')h+=standingsView();
  else if(tab==='season')h+=seasonView();
  else if(tab==='settings')h+=settingsView();
  else if(!M||M.T<2)h+=need;
@@ -469,6 +513,10 @@ document.addEventListener('change',e=>{const t=e.target,d=t.dataset;
  else if(d.over){if(t.value==='')delete S.over[d.over];else S.over[d.over]=Math.max(0,+t.value)}
  else if(t.id==='keep'){S.keepers=Math.max(1,Math.round(+t.value)||1);S.kset=true}
  else if(t.id==='method')S.method=t.value;
+ else if(t.id==='spots')S.spots=Math.min(32,Math.max(1,Math.round(+t.value)||1));
+ else if(t.id==='lastweek')S.lastWeek=Math.min(18,Math.max(1,Math.round(+t.value)||14));
+ else if(t.id==='bandhi')S.bands={...S.bands,hi:Math.min(100,Math.max(S.bands.lo+1,+t.value||60))};
+ else if(t.id==='bandlo')S.bands={...S.bands,lo:Math.max(0,Math.min(S.bands.hi-1,+t.value||0))};
  else if(t.id==='disc')S.disc=+t.value;
  else if(t.id==='youth')S.youth=+t.value;
  else if(t.id==='rounds'){S.rounds=Math.min(30,Math.max(1,Math.round(+t.value)||9));picks=picks.map(l=>l.filter(p=>p.r<=S.rounds))}
