@@ -7,13 +7,17 @@ Settings come from environment variables:
 Only the fields the analyzer uses are saved (no owner names or email addresses).
 """
 import json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 POSITIONS = {"QB", "RB", "WR", "TE", "PK", "PN", "Def", "DT", "DE", "LB", "CB", "S"}
 
 
 class MFLError(Exception):
     pass
+
+
+class MFLRefused(MFLError):
+    """MFL answered, but with an error message instead of data."""
 
 
 def parse_url(url):
@@ -48,7 +52,7 @@ def export(host, year, league_id, apikey, **params):
     time.sleep(2)  # be gentle with MFL
     if "error" in body:
         detail = body["error"].get("$t") if isinstance(body["error"], dict) else body["error"]
-        raise MFLError(f"{label}: {detail}")
+        raise MFLRefused(f"{label}: {detail}")
     return body
 
 
@@ -70,7 +74,20 @@ def scores(body):
     return out
 
 
-def build(get, year):
+def previous_season(league, year):
+    """Where last season's league lives, if MFL's league history says. Leagues can change server or ID."""
+    for entry in many((league.get("history") or {}).get("league")):
+        if str(entry.get("year")) == str(year - 1):
+            try:
+                host, _, league_id = parse_url(entry.get("url"))
+                return host, league_id
+            except MFLError:
+                break
+    return None
+
+
+def build(get, year, today=None):
+    today = today or datetime.now(timezone.utc).date()
     league = get(year, TYPE="league")["league"]
     starters = league.get("starters") or {}
     positions = []
@@ -85,12 +102,28 @@ def build(get, year):
         "pos": positions}}
     data["rosters"] = {f["id"]: [p["id"] for p in many(f.get("player"))]
                        for f in many(get(year, TYPE="rosters")["rosters"].get("franchise"))}
-    data["avg"] = scores(get(year, TYPE="playerScores", W="AVG"))
-    data["ytd"] = scores(get(year, TYPE="playerScores", W="YTD"))
+    where = previous_season(league, year)
     try:
-        data["prior"] = scores(get(year - 1, TYPE="playerScores", W="AVG"))
-    except (MFLError, KeyError) as err:
-        print(f"Warning: last season's scores skipped ({err})")
+        current = scores(get(year, TYPE="playerScores", W="AVG"))
+    except MFLRefused:
+        if today >= date(year, 9, 15):  # in season, an error is a real problem
+            raise
+        current = {}
+    if any(score > 0 for score in current.values()):
+        data["avg"] = current
+        data["ytd"] = scores(get(year, TYPE="playerScores", W="YTD"))
+        try:
+            data["prior"] = scores(get(year - 1, where=where, TYPE="playerScores", W="AVG"))
+        except (MFLError, KeyError) as err:
+            print(f"Warning: last season's scores skipped ({err})")
+    elif today < date(year, 9, 15):
+        # no games yet: last season stands in for this one (not also as "prior", which would count it twice)
+        print(f"No {year} scores yet, so using {year - 1} scores until Week 1.")
+        data["avg"] = scores(get(year - 1, where=where, TYPE="playerScores", W="AVG"))
+        data["ytd"] = scores(get(year - 1, where=where, TYPE="playerScores", W="YTD"))
+        data["scoresFrom"] = year - 1
+    else:
+        raise MFLError(f"MFL returned no {year} scores after the season should have started.")
     wanted = {i for ids in data["rosters"].values() for i in ids} | set(data["avg"]) | set(data.get("prior", {}))
     players = {}
     for p in many(get(year, TYPE="players", DETAILS=1)["players"].get("player")):
@@ -107,7 +140,11 @@ def build(get, year):
 def main(output):
     host, year, league_id = parse_url(os.environ.get("MFL_URL"))
     apikey = os.environ.get("MFL_APIKEY", "").strip()
-    data = build(lambda y, **p: export(host, y, league_id, apikey, **p), year)
+    def get(season, where=None, **params):
+        server, number = where or (host, league_id)
+        return export(server, season, number, apikey, **params)
+
+    data = build(get, year)
     with open(output, "w", encoding="utf-8") as handle:
         json.dump({"updated": datetime.now(timezone.utc).isoformat(), "data": data}, handle, separators=(",", ":"))
     print(f"Saved {len(data['rosters'])} rosters and {len(data['players'])} players.")

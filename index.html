@@ -42,7 +42,7 @@ const ALIAS={GBP:'GB',KCC:'KC',NEP:'NE',NOS:'NO',SFO:'SF',TBB:'TB',LVR:'LV',OAK:
 const code=t=>ALIAS[String(t).toUpperCase()]||String(t).toUpperCase();
 const chance=t=>{const c=code(t);return S.odds?.[c]??ODDS[c]??0};
 const sbChance=t=>{const c=code(t);return S.sb?.[c]??SBODDS[c]??0};
-const DEF={method:'vor',keepers:11,now:25,boost:20,odds:{},sbBoost:25,sb:{},url:'',data:{},over:{},demo:false};
+const DEF={method:'vor',rounds:9,rookies:[],disc:20,youth:10,chart:{},keepers:11,now:25,boost:20,odds:{},sbBoost:25,sb:{},url:'',data:{},over:{},demo:false};
 let S={...DEF};try{S={...DEF,...JSON.parse(localStorage.getItem(KEY)||'{}')}}catch(e){}
 if(!S.kset)S.keepers=11;
 let tab=S.data.rosters?'trade':'data',A=0,B=1,give=[new Set(),new Set()],picks=[[],[]],q=['',''],msg={},posF='ALL',locksOpen=false,movesOpen=false;
@@ -83,6 +83,34 @@ function oddsView(){
 ${pending?`<p><b>Found ${n} of 32 teams. ${diff.length} will change.</b></p>${odd?`<p class="dn">These add up to ${Math.round(total)}%, but ${sb?'Super Bowl appearance':'playoff'} chances should total about ${want}%. Check which percentage you selected.</p>`:''}${diff.map(c=>`<span class="chip">${c} ${now(c)}% → ${pending[c]}%</span>`).join('')}${miss.length?`<p class="mute">Not found, so left as they are: ${miss.join(', ')}</p>`:''}<p><button class="pri" id="applyodds">Apply</button> <button id="cancelodds">Cancel</button></p>`:''}</div>
 ${grid('Make the playoffs','odds',chance,S.oddsDate,'Starting numbers: Kalshi market prices, Dec 3, 2026.')}${grid('Reach the Super Bowl','sb',sbChance,S.sbDate,'Starting numbers: Kalshi conference prices, Dec 2, 2026.')}`}
 
+/* ---------- draft picks and rookies ---------- */
+const LADDER={QB:16,RB:13,WR:11,TE:8,PK:8,Def:7};
+function readRookies(text){
+ const list=[],bad=[],count={};
+ for(const line of text.split('\n').map(x=>x.trim()).filter(Boolean)){
+  let f=line.split(/[,\t;]/).map(x=>x.trim()).filter(Boolean);if(/^\d+\.?$/.test(f[0]))f=f.slice(1);
+  const at=f.findIndex((x,i)=>i>0&&/^(QB|RB|WR|TE|PK|K|DEF)$/i.test(x));
+  if(at<1){bad.push(line);continue}
+  let pos=f[at].toUpperCase();pos=pos==='K'?'PK':pos==='DEF'?'Def':pos;
+  const num=f.slice(at+1).find(x=>/^\d+(\.\d+)?$/.test(x)&&+x<=40);
+  count[pos]=(count[pos]||0)+1;
+  list.push({name:f[0].replace(/^\d+[.)]\s*/,''),pos,ppg:num!=null?+num:+(LADDER[pos]*Math.pow(.85,count[pos]-1)).toFixed(1),est:num==null})}
+ return{list,bad}}
+let rookieDraft=null,rookieMsg='';
+function draftView(){
+ const M=model(),box=`<div class="card"><h2>Rookie list</h2><p>One rookie per line, best first: <b>name, position, expected points per game</b>.<br><code>Player Name, RB, 12.5</code><br><span class="mute">If you leave off the points, the app makes a rough estimate from his order at that position. Applying a list replaces the old one.</span></p>
+<textarea id="rookietext" style="height:140px" placeholder="Player Name, RB, 12.5&#10;Another Player, WR">${esc(rookieDraft??S.rookies.map(x=>x.name+', '+x.pos+(x.est?'':', '+x.ppg)).join('\n'))}</textarea>
+<p><button class="pri" id="saverookies">Apply rookie list</button> <button id="clearrookies">Remove all rookies</button></p><p class="${rookieMsg.startsWith('Applied')?'up':'dn'}">${esc(rookieMsg)}</p>
+<div class="two"><label>Rookie discount: <b>${S.disc}% off expected points</b><br><input id="disc" type="range" min="0" max="50" step="5" value="${S.disc}" style="width:100%;padding:0"></label>
+<label>Youth bonus for keeper value: <b>+${S.youth}%</b><br><input id="youth" type="range" min="0" max="50" step="5" value="${S.youth}" style="width:100%;padding:0"></label></div></div>`;
+ if(!M)return box+'<div class="card">Load league data to see pick values.</div>';
+ const rk=M.rookies.length?`<div class="card"><h2>Rookies in the draft pool (${M.rookies.length})</h2><div class="list"><table><tr><th>Rookie</th><th>Expected ppg</th><th>Keeper value</th></tr>${[...M.rookies].sort((a,b)=>b.fut-a.fut).map(x=>`<tr><td>${esc(x.name)} <span class="mute">${esc(x.pos)}</span></td><td>${f1(x.ppg)}${x.est?' (estimate)':''}</td><td>${vf(x.fut)}</td></tr>`).join('')}</table></div></div>`:'';
+ const rows=[...Array(S.rounds)].map((_,i)=>i+1).flatMap(n=>['early','mid','late'].map(slot=>{const key=n+'-'+slot,own=S.chart[S.method]?.[key],p=M.likely(n,slot);
+  return `<tr><td>Round ${n} ${slot}<br><span class="mute">${p?esc(p.name)+' '+esc(p.pos)+(p.rookie?' (rookie)':''):'nobody left'}</span></td><td>${vf(M.calc(n,slot))}</td><td><input type="number" min="0" step="50" data-chart="${key}" value="${own!=null?Math.round(own*SCALE):''}" placeholder="auto" style="width:90px" aria-label="Your value for round ${n} ${slot}"></td><td><b>${vf((1-M.w)*M.pick(n,slot))}</b></td></tr>`})).join('');
+ return box+rk+settings()+`<div class="card"><h2>Pick value chart</h2><p class="mute">Type a keeper value to override a pick. Clear the box to go back to the app's number. Trade value is the keeper value scaled by your keeper priority. Overrides are saved separately for each valuation method; you are editing <b>${METHODS[S.method]}</b>.</p>
+<p><label>Draft rounds <input id="rounds" type="number" min="1" max="30" value="${S.rounds}" style="width:80px"></label> <button id="resetchart">Reset this chart</button></p>
+<div class="scroll"><table><tr><th>Pick and likely player</th><th>App's keeper value</th><th>Your keeper value</th><th>Trade value</th></tr>${rows}</table></div></div>`}
+
 /* ---------- import ---------- */
 const SLOTS=[
  ['league','League settings','TYPE=league',true],
@@ -115,7 +143,7 @@ function demo(){stopSearch();restored=false;
  const d={league:{name:'Sample league (made-up players)',teams,count:9,pos:[['QB',1,1],['RB',2,3],['WR',2,3],['TE',1,2],['PK',1,1],['Def',1,1]].map(x=>({names:[x[0]],min:x[1],max:x[2]}))},rosters:{},players:{},avg:{},ytd:{}};
  const spec=[['QB',20,22],['RB',50,20],['WR',60,18],['TE',20,14],['PK',10,10],['Def',10,10]];let n=0;teams.forEach(t=>d.rosters[t.id]=[]);
  spec.forEach(([p,c,top])=>{for(let i=0;i<c;i++){const id='d'+n++;const v=Math.max(2,top*(1-.75*i/c)+((i*7)%5-2)*.4);d.players[id]=[`Sample ${p} ${i+1}`,p,'FA',Date.UTC(2026-22-(i*5)%11,3,1)/1000];d.avg[id]=+v.toFixed(1);d.ytd[id]=+(v*(12-(i%9==4?6:0))).toFixed(1);d.rosters['t'+((Math.floor(i/10)%2?9-i%10:i%10)+(p==='WR'?3:p==='TE'?7:0))%10].push(id)}});
- spec.forEach(([p,c,top])=>{for(let i=0;i<4;i++){const id='f'+n++;d.players[id]=[`Sample free ${p} ${i+1}`,p,'FA',0];d.avg[id]=+(top*(/PK|Def/.test(p)?.75:.4)-i*.3).toFixed(1);d.ytd[id]=+(d.avg[id]*12).toFixed(1)}});
+ spec.forEach(([p,c,top])=>{for(let i=0;i<10;i++){const id='f'+n++;d.players[id]=[`Sample free ${p} ${i+1}`,p,'FA',0];d.avg[id]=+Math.max(.5,top*(/PK|Def/.test(p)?.75:.4)-i*(/PK|Def/.test(p)?.3:.5)).toFixed(1);d.ytd[id]=+(d.avg[id]*12).toFixed(1)}});
  Object.values(d.players).forEach((x,i)=>x[2]=Object.keys(ODDS)[(i*7)%32]);
  S.data=d;S.demo=true;S.over={};A=0;B=1;give=[new Set(),new Set()];picks=[[],[]];tab='trade';save();render()}
 
@@ -149,12 +177,13 @@ function model(method=S.method){
  const w=S.now/100;
  all.forEach(p=>{p.vor=Math.max(0,p.ppg-(repl[p.pos]||0));p.adj=/^(PK|PN|Def)$/.test(p.pos)?repl[p.pos]+(p.ppg-repl[p.pos])*.5:p.ppg*ageMult(p.pos,p.age)});
  /* keeper baseline: best player at each position still unrostered after keepers and the draft refill every roster */
- const size=Math.max(S.keepers+3,Math.round(Object.values(d.rosters).reduce((a,x)=>a+x.length,0)/T));
+ const size=S.keepers+S.rounds;
  const ranked=[...all].sort((a,b)=>(b.adj-repl[b.pos])-(a.adj-repl[a.pos])),deep={};
  ranked.slice(T*size).forEach(p=>{if(deep[p.pos]==null||p.adj>deep[p.pos])deep[p.pos]=p.adj});
  ranked.forEach(p=>{if(deep[p.pos]==null)deep[p.pos]=Math.min(...all.filter(x=>x.pos===p.pos).map(x=>x.adj))});
  all.forEach(p=>{const base=/^(RB|WR|TE)$/.test(p.pos)?Math.min(deep[p.pos],repl[p.pos]):repl[p.pos];p.fut=Math.max(0,p.adj-base)});
  all.forEach(p=>p.rvor=p.vor);
+ let wst=null,zv=null;
  if(method==='ppg')all.forEach(p=>{p.vor=Math.max(0,p.ppg);p.fut=Math.max(0,p.adj)});
  else if(method==='waiver'||method==='z'){
   const owned=new Set(Object.values(d.rosters).flat()),by={};all.forEach(p=>(by[p.pos]??=[]).push(p));
@@ -164,15 +193,27 @@ function model(method=S.method){
    const bar=k=>free.length?mean(free.map(p=>p[k]).sort((a,b)=>b-a).slice(0,3)):Math.min(...by[pos].map(p=>p[k]));
    const pts=(held.length?held:by[pos]).map(p=>p.ppg),m=mean(pts);
    st[pos]={now:bar('ppg'),fut:bar('adj'),m,sd:Math.sqrt(mean(pts.map(x=>(x-m)**2)))}}
+  wst=st;
   if(method==='waiver')all.forEach(p=>{const t=st[p.pos];p.vor=Math.max(0,p.ppg-t.now)+DEPTH*Math.max(0,p.ppg);p.fut=Math.max(0,p.adj-t.fut)+DEPTH*Math.max(0,p.adj)});
   else{/* multiply by the typical spread so values stay on a points-like scale */
    const sds=['QB','RB','WR','TE'].map(x=>st[x]?.sd).filter(x=>x>0),unit=sds.length?mean(sds):1;
-   all.forEach(p=>{const t=st[p.pos],k=/^(PK|PN|Def)$/.test(p.pos)?.5:1,v=x=>t.sd>0&&x>0?Math.max(0,(x-t.m)/t.sd+1)*unit*k:0;p.vor=v(p.ppg);p.fut=v(p.adj)})}}
+   zv=(pos,x)=>{const t=st[pos],k=/^(PK|PN|Def)$/.test(pos)?.5:1;return t.sd>0&&x>0?Math.max(0,(x-t.m)/t.sd+1)*unit*k:0};
+   all.forEach(p=>{p.vor=zv(p.pos,p.ppg);p.fut=zv(p.pos,p.adj)})}}
  /* pick values use the pool before any playoff boost, since a pick has no NFL team */
- const pool=all.map(p=>p.fut).sort((a,b)=>b-a);
+ const vets=all.map(p=>({name:p.name,pos:p.pos,fut:p.fut})).sort((a,b)=>b.fut-a.fut);
  all.forEach(p=>{p.odds=chance(p.team);p.sbo=sbChance(p.team);const extra=S.boost/100*p.odds/100+S.sbBoost/100*p.sbo/100;p.wp=p.ppg+p.rvor*extra;p.vor*=1+extra;p.fut*=1+extra;p.val=w*p.vor+(1-w)*p.fut});
- const pick=(r,slot)=>{const at=T*S.keepers+(r-1)*T+Math.floor(T*{early:.17,mid:.5,late:.83}[slot]);return pool[at]||0};
- return{P,L,T,w,repl,pick}}
+ /* rookies are valued against the same bars as veterans, but are not free agents and cannot be kept before the draft */
+ const rookies=S.rookies.filter(x=>repl[x.pos]!=null).map(x=>{
+  const ppg=x.ppg*(1-S.disc/100),kick=/^(PK|PN|Def)$/.test(x.pos),adj=kick?repl[x.pos]+(ppg-repl[x.pos])*.5:ppg*ageMult(x.pos,22)*(1+S.youth/100);
+  let fut;if(method==='ppg')fut=adj;else if(method==='waiver')fut=Math.max(0,adj-wst[x.pos].fut)+DEPTH*Math.max(0,adj);else if(method==='z')fut=zv(x.pos,adj);
+  else fut=Math.max(0,adj-(/^(RB|WR|TE)$/.test(x.pos)?Math.min(deep[x.pos],repl[x.pos]):repl[x.pos]));
+  return{name:x.name,pos:x.pos,ppg:x.ppg,est:x.est,fut:Math.max(0,fut),rookie:true}});
+ const board=vets.slice(T*S.keepers).concat(rookies).sort((a,b)=>b.fut-a.fut);
+ /* same draft order every round */
+ const likely=(r,slot)=>board[(r-1)*T+Math.floor(T*{early:.17,mid:.5,late:.83}[slot])];
+ const calc=(r,slot)=>likely(r,slot)?.fut||0;
+ const pick=(r,slot)=>S.chart[method]?.[r+'-'+slot]??calc(r,slot);
+ return{P,L,T,w,repl,pick,calc,likely,rookies,board}}
 const keepersOf=(ids,M)=>ids.map(i=>M.P[i]).filter(Boolean).sort((a,b)=>b.fut-a.fut).slice(0,S.keepers);
 function freeAgents(M){if(!M.fa){const owned=new Set(Object.values(S.data.rosters).flat()),n={};M.fa=Object.values(M.P).filter(p=>!owned.has(p.id)).sort((a,b)=>b.wp-a.wp).filter(p=>(n[p.pos]=(n[p.pos]||0)+1)<=2).map(p=>p.id)}return M.fa}
 function evaluate(M,teams=[A,B],give_=give,picks_=picks){
@@ -195,7 +236,7 @@ const combos=(list,n)=>n===1?list.map(x=>[x]):list.flatMap((x,i)=>list.slice(i+1
 function pickOptions(M){
  const opts=[{mine:[],theirs:[],v:0,n:0}];
  if(F.usePicks)for(const[side,rounds]of[['mine',F.sendR],['theirs',F.askR]]){
-  const ps=[...rounds].sort((a,b)=>a-b).map(r=>({r,s:'mid'})).filter(p=>M.pick(p.r,p.s)>=.05);
+  const ps=[...rounds].filter(r=>r<=S.rounds).sort((a,b)=>a-b).map(r=>({r,s:'mid'})).filter(p=>M.pick(p.r,p.s)>=.05);
   for(let n=1;n<=F.maxPicks;n++)for(const c of combos(ps,n))opts.push({mine:[],theirs:[],[side]:c,v:(side==='mine'?1:-1)*c.reduce((t,p)=>t+M.pick(p.r,p.s),0),n})}
  return opts.sort((a,b)=>a.n-b.n||Math.abs(a.v)-Math.abs(b.v))}
 function balance(M,x,y,opts){
@@ -236,7 +277,7 @@ function finderView(M){
  const mine=(S.data.rosters[M.L.teams[A].id]||[]).filter(x=>M.P[x]).sort((a,b)=>M.P[b].val-M.P[a].val);
  const names=(ids,pk)=>ids.map(x=>`<b>${esc(M.P[x].name)}</b> <span class="mute">${esc(M.P[x].pos)} · ${vf(M.P[x].val)}</span>`).concat(pk.map(p=>`<b>Round ${p.r} pick</b> <span class="mute">mid · ${vf((1-M.w)*M.pick(p.r,p.s))}</span>`)).join('<br>');
  const checks=(set,attr)=>`<div class="list">${mine.map(x=>`<label class="row"><input type="checkbox" data-${attr}="${esc(x)}" ${set.has(x)?'checked':''}><span>${esc(M.P[x].name)} <span class="mute">${esc(M.P[x].pos)}</span></span><b class="num">${vf(M.P[x].val)}</b></label>`).join('')}</div>`;
- const rounds=(set,attr,title)=>`<div>${title}<br>${[1,2,3,4,5,6,7,8,9,10].map(n=>{const v=(1-M.w)*M.pick(n,'mid');return `<label class="chip"><input type="checkbox" data-${attr}="${n}" ${set.has(n)?'checked':''}> R${n} <span class="mute">${vf(v)}</span></label>`}).join('')}</div>`;
+ const rounds=(set,attr,title)=>`<div>${title}<br>${[...Array(S.rounds)].map((_,i)=>i+1).map(n=>{const v=(1-M.w)*M.pick(n,'mid');return `<label class="chip"><input type="checkbox" data-${attr}="${n}" ${set.has(n)?'checked':''}> R${n} <span class="mute">${vf(v)}</span></label>`}).join('')}</div>`;
  const opt=(v,l,cur)=>`<option value="${esc(v)}" ${v===cur?'selected':''}>${esc(l)}</option>`;
  return `<div class="card"><h2>Find trades</h2>
 <div class="two"><label>Your team<br><select id="myteam" style="width:100%">${M.L.teams.map((t,i)=>opt(String(i),t.name,String(A))).join('')}</select></label>
@@ -272,7 +313,7 @@ function side(M,i){
  return `<div class="card"><h2>${i?'Trade partner':'Your team'}</h2><select data-team="${i}" style="width:100%">${M.L.teams.map((t,k)=>`<option value="${k}" ${k===ti?'selected':''} ${k===(i?A:B)?'disabled':''}>${esc(t.name)}</option>`).join('')}</select>
 <div class="mute">Check the players this team sends away. Number shown is trade value.</div>
 <div class="list">${ids.map(x=>{const p=M.P[x],on=give[i].has(x);return `<label class="row ${on?'on':''}"><input type="checkbox" data-give="${i}" value="${esc(x)}" ${on?'checked':''}><span>${esc(p.name)} <span class="mute">${esc(p.pos)} ${esc(p.team)}${p.age?', '+p.age:''} · ${f1(p.ppg)} ppg${ODDS[code(p.team)]!=null?' · playoffs '+Math.round(chance(p.team))+'%, SB '+Math.round(sbChance(p.team))+'%':''}${p.note?' · '+p.note:''}</span></span><b class="num">${vf(p.val)}</b></label>`}).join('')||'<div class="row">No players on this roster.</div>'}</div>
-<h3>Draft picks sent</h3><select id="r${i}" aria-label="Round">${[...Array(10)].map((_,r)=>`<option value="${r+1}">Round ${r+1}</option>`).join('')}</select> <select id="s${i}" aria-label="Slot"><option>early</option><option selected>mid</option><option>late</option></select> <button data-add="${i}">Add pick</button>
+<h3>Draft picks sent</h3><select id="r${i}" aria-label="Round">${[...Array(S.rounds)].map((_,r)=>`<option value="${r+1}">Round ${r+1}</option>`).join('')}</select> <select id="s${i}" aria-label="Slot"><option>early</option><option selected>mid</option><option>late</option></select> <button data-add="${i}">Add pick</button>
 <div>${picks[i].map((p,k)=>`<button class="chip" data-rm="${i}:${k}">Round ${p.r} ${p.s} (${vf((1-M.w)*M.pick(p.r,p.s))}) ✕</button>`).join('')}</div></div>`}
 function result(M){
  if(!give[0].size&&!give[1].size&&!picks[0].length&&!picks[1].length)return '<div class="card mute">Select players or picks to see the analysis.</div>';
@@ -298,26 +339,27 @@ const how=`<div class="card"><h2>How values work</h2><p>Values, pick values and 
 <p><b>Valuation method</b> sets how This season and Keeper values are measured:</p>
 <p><b>Value over replacement</b>: points per game above the best player left at that position after every team fills a lineup (keeper bar for RB, WR and TE is deeper, as below).<br><b>Over waiver wire + depth</b>: points above the average of the three best free agents at the position, plus 10% of all his points.<br><b>Points per game</b>: his average as it is. It favors quarterbacks and deals that collect more players or picks.<br><b>Standard scores</b>: how far he is from the average rostered player at his position, relative to the spread. Players more than one spread below average are 0. Kickers and defenses count half.</p>
 <p>Starting lineup points are the same under every method.</p>
-<p><b>Keeper</b> (under value over replacement) applies an age adjustment (running backs decline soonest; kickers and defenses count for less), then compares running backs, receivers and tight ends with who would still be available after keepers and the draft fill every roster, so good backups have value. Quarterbacks, kickers and defenses are compared with the best non-starter, since backups there matter less.</p>
+<p><b>Keeper</b> (under value over replacement) applies an age adjustment (running backs decline soonest; kickers and defenses count for less), then compares running backs, receivers and tight ends with who would still be available after keepers and all draft rounds fill every roster, so good backups have value. Quarterbacks, kickers and defenses are compared with the best non-starter, since backups there matter less.</p>
 <p><b>NFL playoff boost</b> raises a player's value by the boost times his NFL team's playoff chance. At +20%, a player on a certain playoff team gains 20% and one on a 50% team gains 10%. Players with a value of 0 do not change. Lineup points are boosted only on points above replacement. Set it to 0 to turn it off.</p>
 <p><b>Super Bowl boost</b> works the same way using the team's chance to reach the Super Bowl, and adds to the playoff boost. At +25%, a team with a 36% chance adds 9%.</p>
 <p><b>Trade value</b> mixes the two using your priority slider. <b>The verdict</b> uses the change in your best starting lineup, your best keepers and picks, so a 3-for-1 deal does not win just by adding bench players. Empty lineup spots can be filled by the best free agents.</p>
 <p><b>Trade finder</b> checks each other team's top 20 players for 1-for-1, 2-for-1 and 1-for-2 deals, and the top 12 for 2-for-2. It shows up to 3 deals per team and adds draft picks only if you turn that on.</p>
-<p><b>Picks</b> are worth the player likely to be available at that spot after all keepers are removed.</p>
+<p><b>Picks</b> are worth the player likely to be available at that spot in one combined draft, after all keepers are removed and your rookie list is added. The draft order is the same every round. You can override any pick on the Draft picks tab.</p>
 <p class="mute">The age adjustments and verdict cutoffs are rules of thumb, not tested forecasts. The app does not know about schedules, injuries or news.</p></div>`;
 const M_id=i=>S.data.league?.teams[i]?.id;
 let restored=false;
 function render(){
  const M=model();
  if(M&&!restored){restored=true;const i=M.L.teams.findIndex(t=>t.id===S.my);if(i>=0){A=i;if(B===A)B=A?0:1}}
- $('#nav').innerHTML=[['data','League data'],['trade','Analyze trade'],['find','Trade finder'],['values','Player values'],['odds','NFL odds'],['how','How it works']].map(([k,n])=>`<button data-tab="${k}" aria-selected="${tab===k}">${n}</button>`).join('');
+ $('#nav').innerHTML=[['data','League data'],['trade','Analyze trade'],['find','Trade finder'],['values','Player values'],['draft','Draft picks'],['odds','NFL odds'],['how','How it works']].map(([k,n])=>`<button data-tab="${k}" aria-selected="${tab===k}">${n}</button>`).join('');
  let h='';
- if(auto&&!S.demo){const old=(Date.now()-auto)/864e5>2;h+=`<div class="card ${old?'dn':'mute'}">MFL data updated automatically on ${esc(auto.toLocaleString())}.${old?' This is more than two days old. Check the Actions tab on GitHub.':''}</div>`}
+ if(auto&&!S.demo){const old=(Date.now()-auto)/864e5>2;h+=`<div class="card ${old?'dn':'mute'}">MFL data updated automatically on ${esc(auto.toLocaleString())}.${S.data.scoresFrom?' No games yet this season, so scores are from '+esc(S.data.scoresFrom)+'.':''}${old?' This is more than two days old. Check the Actions tab on GitHub.':''}</div>`}
  if(S.demo)h+='<div class="card"><b>Sample data:</b> these teams and players are made up.</div>';
  if(msg.save)h+=`<div class="card dn">${msg.save}</div>`;
  const need='<div class="card">Load the four required exports on the League data tab, or try the sample data there.</div>';
  if(tab==='data')h+=dataView();else if(tab==='how')h+=how;
  else if(tab==='odds')h+=oddsView();
+ else if(tab==='draft')h+=draftView();
  else if(!M||M.T<2)h+=need;
  else{if(!M.L.teams[A])A=0;if(!M.L.teams[B]||A===B)B=A?0:1;
   h+=`<div class="mute" style="margin-top:10px">${esc(M.L.name)}</div>`+settings();
@@ -331,6 +373,9 @@ document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)r
  if(d.tab)tab=d.tab;else if(d.add){const i=+d.add;picks[i].push({r:+$('#r'+i).value,s:$('#s'+i).value})}
  else if(d.rm){const[i,k]=d.rm.split(':');picks[i].splice(k,1)}
  else if(t.id==='demo')return demo();
+ else if(t.id==='saverookies'){const x=readRookies($('#rookietext').value);if(x.list.length){S.rookies=x.list;rookieDraft=x.bad.length?$('#rookietext').value:null;rookieMsg='Applied '+x.list.length+' rookies.'+(x.bad.length?' Skipped (no position found): '+x.bad.slice(0,5).join(' | '):'');save()}else{rookieDraft=$('#rookietext').value;rookieMsg='No rookies found. Use: name, position, points.'}}
+ else if(t.id==='clearrookies'){S.rookies=[];rookieDraft=null;rookieMsg='';save()}
+ else if(t.id==='resetchart'){S.chart={...S.chart,[S.method]:{}};save()}
  else if(t.id==='readodds'){draft=$('#oddstext').value;const x=readOdds(draft,col);pending=Object.keys(x).length?x:null;oddsMsg=pending?'':'No team percentages found in that position. Copy text that shows team names next to percentages (not +150 style betting odds).'}
  else if(t.id==='applyodds'){const today=new Date().toLocaleDateString();if(kind==='sb'){S.sb={...S.sb,...pending};S.sbDate=today}else{S.odds={...S.odds,...pending};S.oddsDate=today}pending=null;draft='';oddsMsg='';save()}
  else if(t.id==='cancelodds')pending=null;
@@ -355,6 +400,10 @@ document.addEventListener('change',e=>{const t=e.target,d=t.dataset;
  else if(d.over){if(t.value==='')delete S.over[d.over];else S.over[d.over]=Math.max(0,+t.value)}
  else if(t.id==='keep'){S.keepers=Math.max(1,Math.round(+t.value)||1);S.kset=true}
  else if(t.id==='method')S.method=t.value;
+ else if(t.id==='disc')S.disc=+t.value;
+ else if(t.id==='youth')S.youth=+t.value;
+ else if(t.id==='rounds'){S.rounds=Math.min(30,Math.max(1,Math.round(+t.value)||9));picks=picks.map(l=>l.filter(p=>p.r<=S.rounds))}
+ else if(d.chart){const c={...S.chart[S.method]};if(t.value==='')delete c[d.chart];else c[d.chart]=Math.max(0,+t.value)/SCALE;S.chart={...S.chart,[S.method]:c}}
  else if(t.id==='now')S.now=+t.value;
  else if(t.id==='boost')S.boost=+t.value;
  else if(t.id==='sbBoost')S.sbBoost=+t.value;
