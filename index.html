@@ -42,7 +42,7 @@ const ALIAS={GBP:'GB',KCC:'KC',NEP:'NE',NOS:'NO',SFO:'SF',TBB:'TB',LVR:'LV',OAK:
 const code=t=>ALIAS[String(t).toUpperCase()]||String(t).toUpperCase();
 const chance=t=>{const c=code(t);return S.odds?.[c]??ODDS[c]??0};
 const sbChance=t=>{const c=code(t);return S.sb?.[c]??SBODDS[c]??0};
-const DEF={method:'vor',rounds:9,rookies:[],disc:20,youth:10,chart:{},keepers:11,now:25,boost:20,odds:{},sbBoost:25,sb:{},url:'',data:{},over:{},demo:false};
+const DEF={done:[],method:'vor',rounds:9,rookies:[],disc:20,youth:10,chart:{},keepers:11,now:25,boost:20,odds:{},sbBoost:25,sb:{},url:'',data:{},over:{},demo:false};
 let S={...DEF};try{S={...DEF,...JSON.parse(localStorage.getItem(KEY)||'{}')}}catch(e){}
 if(!S.kset)S.keepers=11;
 let tab=S.data.rosters?'trade':'data',A=0,B=1,give=[new Set(),new Set()],picks=[[],[]],q=['',''],msg={},posF='ALL',locksOpen=false,movesOpen=false;
@@ -110,6 +110,32 @@ function draftView(){
  return box+rk+settings()+`<div class="card"><h2>Pick value chart</h2><p class="mute">Type a keeper value to override a pick. Clear the box to go back to the app's number. Trade value is the keeper value scaled by your keeper priority. Overrides are saved separately for each valuation method; you are editing <b>${METHODS[S.method]}</b>.</p>
 <p><label>Draft rounds <input id="rounds" type="number" min="1" max="30" value="${S.rounds}" style="width:80px"></label> <button id="resetchart">Reset this chart</button></p>
 <div class="scroll"><table><tr><th>Pick and likely player</th><th>App's keeper value</th><th>Your keeper value</th><th>Trade value</th></tr>${rows}</table></div></div>`}
+
+/* ---------- season switch checklist ---------- */
+const STEPS=[
+ ['Before you switch',[
+  ['ready','Wait for the 2027 league','Your commissioner needs to have set up the 2027 league on MyFantasyLeague. Until you switch, the app keeps using the 2026 league.'],
+  ['sched','Check that daily updates are still on','On GitHub, open <b>Actions</b>. If <b>Daily MFL update</b> says the schedule is disabled, enable it.'],
+  ['script','Confirm you have the preseason fix','The repository needs the newer <b>fetch_mfl.py</b>, which uses 2026 scores until 2027 has its own.']]],
+ ['Switch on GitHub',[
+  ['url','Change the league address','Go to <b>Settings → Secrets and variables → Actions</b>, edit <b>MFL_URL</b> and paste your 2027 league home page address.'],
+  ['key','Private league: update the key','In the 2027 league, check <b>Help → Developer\'s API</b> and update <b>MFL_APIKEY</b> if it changed. Paste it only into the GitHub secret.'],
+  ['run','Run the update','Go to <b>Actions → Daily MFL update → Run workflow</b> and wait for the green check. A red X usually means rosters are still empty, or the address or key is wrong.']]],
+ ['Check the app',[
+  ['banner','Read the top banner','Refresh the page. Before games are played it should say the scores are from 2026.'],
+  ['rosters','Compare a few rosters','Check them against MyFantasyLeague, and make sure <b>Your team</b> and <b>Keepers per team</b> are right.']]],
+ ['Reset last season\'s settings (in each browser you use)',[
+  ['boost','Turn off the NFL boosts','Set the playoff and Super Bowl sliders to 0 until you paste new odds on the <b>NFL odds</b> tab.'],
+  ['over','Clear old player estimates','On <b>Player values</b>, clear any Expected ppg numbers you typed in 2026.'],
+  ['chart','Reset pick overrides','On <b>Draft picks</b>, use <b>Reset this chart</b> for each valuation method you edited.'],
+  ['rookies','Load the 2027 rookie list','After the NFL draft, paste the new list on <b>Draft picks</b>.']]],
+ ['After your league draft and Week 1',[
+  ['drafted','Remove drafted rookies','Take them off the rookie list so picks do not still count them. Clear the list once your draft is over.'],
+  ['newppg','Estimate rookies on rosters','They have no scores before Week 1. Type Expected ppg for them on <b>Player values</b>.'],
+  ['week1','Review after Week 1','2027 scores take over automatically. Clear your preseason estimates, then update the odds and boosts.']]]];
+function seasonView(){
+ const ids=STEPS.flatMap(g=>g[1].map(x=>x[0])),n=ids.filter(i=>S.done.includes(i)).length;
+ return `<div class="card"><h2>Switch to 2027</h2><p class="mute">${n} of ${ids.length} steps done. Check marks are saved in this browser only.</p><button id="resetsteps">Clear check marks</button></div>${STEPS.map(([title,list])=>`<div class="card"><h2>${title}</h2>${list.map(([id,name,text])=>`<label class="row ${S.done.includes(id)?'on':''}"><input type="checkbox" data-step="${id}" ${S.done.includes(id)?'checked':''}><span><b>${name}</b><br>${text}</span></label>`).join('')}</div>`).join('')}`}
 
 /* ---------- import ---------- */
 const SLOTS=[
@@ -351,7 +377,7 @@ let restored=false;
 function render(){
  const M=model();
  if(M&&!restored){restored=true;const i=M.L.teams.findIndex(t=>t.id===S.my);if(i>=0){A=i;if(B===A)B=A?0:1}}
- $('#nav').innerHTML=[['data','League data'],['trade','Analyze trade'],['find','Trade finder'],['values','Player values'],['draft','Draft picks'],['odds','NFL odds'],['how','How it works']].map(([k,n])=>`<button data-tab="${k}" aria-selected="${tab===k}">${n}</button>`).join('');
+ $('#nav').innerHTML=[['data','League data'],['trade','Analyze trade'],['find','Trade finder'],['values','Player values'],['draft','Draft picks'],['season','2027 switch'],['odds','NFL odds'],['how','How it works']].map(([k,n])=>`<button data-tab="${k}" aria-selected="${tab===k}">${n}</button>`).join('');
  let h='';
  if(auto&&!S.demo){const old=(Date.now()-auto)/864e5>2;h+=`<div class="card ${old?'dn':'mute'}">MFL data updated automatically on ${esc(auto.toLocaleString())}.${S.data.scoresFrom?' No games yet this season, so scores are from '+esc(S.data.scoresFrom)+'.':''}${old?' This is more than two days old. Check the Actions tab on GitHub.':''}</div>`}
  if(S.demo)h+='<div class="card"><b>Sample data:</b> these teams and players are made up.</div>';
@@ -360,6 +386,7 @@ function render(){
  if(tab==='data')h+=dataView();else if(tab==='how')h+=how;
  else if(tab==='odds')h+=oddsView();
  else if(tab==='draft')h+=draftView();
+ else if(tab==='season')h+=seasonView();
  else if(!M||M.T<2)h+=need;
  else{if(!M.L.teams[A])A=0;if(!M.L.teams[B]||A===B)B=A?0:1;
   h+=`<div class="mute" style="margin-top:10px">${esc(M.L.name)}</div>`+settings();
@@ -376,6 +403,7 @@ document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)r
  else if(t.id==='saverookies'){const x=readRookies($('#rookietext').value);if(x.list.length){S.rookies=x.list;rookieDraft=x.bad.length?$('#rookietext').value:null;rookieMsg='Applied '+x.list.length+' rookies.'+(x.bad.length?' Skipped (no position found): '+x.bad.slice(0,5).join(' | '):'');save()}else{rookieDraft=$('#rookietext').value;rookieMsg='No rookies found. Use: name, position, points.'}}
  else if(t.id==='clearrookies'){S.rookies=[];rookieDraft=null;rookieMsg='';save()}
  else if(t.id==='resetchart'){S.chart={...S.chart,[S.method]:{}};save()}
+ else if(t.id==='resetsteps'){S.done=[];save()}
  else if(t.id==='readodds'){draft=$('#oddstext').value;const x=readOdds(draft,col);pending=Object.keys(x).length?x:null;oddsMsg=pending?'':'No team percentages found in that position. Copy text that shows team names next to percentages (not +150 style betting odds).'}
  else if(t.id==='applyodds'){const today=new Date().toLocaleDateString();if(kind==='sb'){S.sb={...S.sb,...pending};S.sbDate=today}else{S.odds={...S.odds,...pending};S.oddsDate=today}pending=null;draft='';oddsMsg='';save()}
  else if(t.id==='cancelodds')pending=null;
@@ -384,6 +412,7 @@ document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)r
  else return;render()});
 document.addEventListener('toggle',e=>{if(e.target.id==='locks')locksOpen=e.target.open;if(e.target.id==='moves')movesOpen=e.target.open},true);
 document.addEventListener('change',e=>{const t=e.target,d=t.dataset;
+ if(d.step){S.done=t.checked?[...S.done,d.step]:S.done.filter(x=>x!==d.step);save();return render()}
  if(d.file){const f=t.files[0];if(f)f.text().then(x=>load(d.file,x));return}
  if(d.paste){if(t.value.trim())load(d.paste,t.value);return}
  if(['want','mode','size','partner','fair','myteam','usePicks','maxPicks'].includes(t.id)||d.lock||d.move||d.sendr||d.askr){stopSearch();
