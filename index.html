@@ -31,6 +31,8 @@ textarea{width:100%;height:60px;font:12px monospace;margin-top:6px}code{word-bre
 </main>
 <script>
 const KEY='kta-v1';
+const METHODS={vor:'Value over replacement',waiver:'Over waiver wire + depth',ppg:'Points per game',z:'Standard scores'};
+const DEPTH=.1;
 /* NFL playoff chance (%), Kalshi market prices read 2026-12-03; "<1%" stored as 0.5 */
 const ODDS={BUF:100,SF:100,KC:99,DEN:98,JAX:98,CIN:98,CHI:96,MIN:93,CAR:85,DET:84,NYG:77,PIT:72,LAR:55,HOU:46,SEA:43,NE:40,CLE:30,GB:25,WAS:25,LV:16,TB:9,DAL:7,ATL:6,NYJ:5,PHI:4,BAL:4,NO:4,ARI:.5,IND:.5,LAC:.5,MIA:.5,TEN:.5};
 /* chance to reach the Super Bowl (%): Kalshi conference champion prices, as of 2026-12-02; "<1%" stored as 0.5 */
@@ -40,7 +42,7 @@ const ALIAS={GBP:'GB',KCC:'KC',NEP:'NE',NOS:'NO',SFO:'SF',TBB:'TB',LVR:'LV',OAK:
 const code=t=>ALIAS[String(t).toUpperCase()]||String(t).toUpperCase();
 const chance=t=>{const c=code(t);return S.odds?.[c]??ODDS[c]??0};
 const sbChance=t=>{const c=code(t);return S.sb?.[c]??SBODDS[c]??0};
-const DEF={keepers:11,now:25,boost:20,odds:{},sbBoost:25,sb:{},url:'',data:{},over:{},demo:false};
+const DEF={method:'vor',keepers:11,now:25,boost:20,odds:{},sbBoost:25,sb:{},url:'',data:{},over:{},demo:false};
 let S={...DEF};try{S={...DEF,...JSON.parse(localStorage.getItem(KEY)||'{}')}}catch(e){}
 if(!S.kset)S.keepers=11;
 let tab=S.data.rosters?'trade':'data',A=0,B=1,give=[new Set(),new Set()],picks=[[],[]],q=['',''],msg={},posF='ALL',locksOpen=false,movesOpen=false;
@@ -127,7 +129,7 @@ function lineup(ids,P,L){const s=ids.map(i=>P[i]).filter(Boolean).sort((a,b)=>b.
  L.pos.forEach((g,k)=>s.forEach(p=>{if(cnt[k]<g.min&&!used.has(p)&&g.names.includes(p.pos))take(p,k)}));
  s.forEach(p=>{if(n>=L.count||used.has(p))return;const k=L.pos.findIndex((g,k)=>g.names.includes(p.pos)&&cnt[k]<g.max);if(k>=0)take(p,k)});
  return{players:[...used],pts:[...used].reduce((t,p)=>t+p.wp,0)}}
-function model(){
+function model(method=S.method){
  const d=S.data,L=d.league;if(!L||!d.rosters||!d.players||!d.avg)return null;
  const owned=new Set(Object.values(d.rosters).flat()),P={},now=Date.now()/1000;
  for(const id in d.players){const [name,pos,team,bd]=d.players[id],cur=d.avg[id],pr=d.prior?.[id];
@@ -152,9 +154,23 @@ function model(){
  ranked.slice(T*size).forEach(p=>{if(deep[p.pos]==null||p.adj>deep[p.pos])deep[p.pos]=p.adj});
  ranked.forEach(p=>{if(deep[p.pos]==null)deep[p.pos]=Math.min(...all.filter(x=>x.pos===p.pos).map(x=>x.adj))});
  all.forEach(p=>{const base=/^(RB|WR|TE)$/.test(p.pos)?Math.min(deep[p.pos],repl[p.pos]):repl[p.pos];p.fut=Math.max(0,p.adj-base)});
+ all.forEach(p=>p.rvor=p.vor);
+ if(method==='ppg')all.forEach(p=>{p.vor=Math.max(0,p.ppg);p.fut=Math.max(0,p.adj)});
+ else if(method==='waiver'||method==='z'){
+  const owned=new Set(Object.values(d.rosters).flat()),by={};all.forEach(p=>(by[p.pos]??=[]).push(p));
+  const mean=l=>l.reduce((a,x)=>a+x,0)/l.length,st={};
+  for(const pos in by){const free=by[pos].filter(p=>!owned.has(p.id)),held=by[pos].filter(p=>owned.has(p.id));
+   /* average of the three best free agents, so one fluke score does not set the bar */
+   const bar=k=>free.length?mean(free.map(p=>p[k]).sort((a,b)=>b-a).slice(0,3)):Math.min(...by[pos].map(p=>p[k]));
+   const pts=(held.length?held:by[pos]).map(p=>p.ppg),m=mean(pts);
+   st[pos]={now:bar('ppg'),fut:bar('adj'),m,sd:Math.sqrt(mean(pts.map(x=>(x-m)**2)))}}
+  if(method==='waiver')all.forEach(p=>{const t=st[p.pos];p.vor=Math.max(0,p.ppg-t.now)+DEPTH*Math.max(0,p.ppg);p.fut=Math.max(0,p.adj-t.fut)+DEPTH*Math.max(0,p.adj)});
+  else{/* multiply by the typical spread so values stay on a points-like scale */
+   const sds=['QB','RB','WR','TE'].map(x=>st[x]?.sd).filter(x=>x>0),unit=sds.length?mean(sds):1;
+   all.forEach(p=>{const t=st[p.pos],k=/^(PK|PN|Def)$/.test(p.pos)?.5:1,v=x=>t.sd>0&&x>0?Math.max(0,(x-t.m)/t.sd+1)*unit*k:0;p.vor=v(p.ppg);p.fut=v(p.adj)})}}
  /* pick values use the pool before any playoff boost, since a pick has no NFL team */
  const pool=all.map(p=>p.fut).sort((a,b)=>b-a);
- all.forEach(p=>{p.odds=chance(p.team);p.sbo=sbChance(p.team);const extra=S.boost/100*p.odds/100+S.sbBoost/100*p.sbo/100;p.wp=p.ppg+p.vor*extra;p.vor*=1+extra;p.fut*=1+extra;p.val=w*p.vor+(1-w)*p.fut});
+ all.forEach(p=>{p.odds=chance(p.team);p.sbo=sbChance(p.team);const extra=S.boost/100*p.odds/100+S.sbBoost/100*p.sbo/100;p.wp=p.ppg+p.rvor*extra;p.vor*=1+extra;p.fut*=1+extra;p.val=w*p.vor+(1-w)*p.fut});
  const pick=(r,slot)=>{const at=T*S.keepers+(r-1)*T+Math.floor(T*{early:.17,mid:.5,late:.83}[slot]);return pool[at]||0};
  return{P,L,T,w,repl,pick}}
 const keepersOf=(ids,M)=>ids.map(i=>M.P[i]).filter(Boolean).sort((a,b)=>b.fut-a.fut).slice(0,S.keepers);
@@ -237,7 +253,7 @@ ${F.usePicks?`<p><label>Most picks added to a deal <select id="maxPicks">${[1,2]
 ${found&&!found.busy?(found.list.length?`<p class="mute">Showing the best ${found.list.length} of ${found.total} deals where you gain at least 500 and your partner meets your setting. ${F.usePicks?'Picks appear only where a deal needs them.':'Draft picks are not included.'}</p>`+found.list.map((d,i)=>`<div class="card"><div class="mute">With ${esc(M.L.teams[d.b].name)}</div><div class="two"><div><div class="mute">You send</div>${names(d.give,d.picks[0])}</div><div><div class="mute">You get</div>${names(d.get,d.picks[1])}</div></div><p>You <b class="up">${vs(d.me)}</b> · Partner <b class="${cls(d.them)}">${vs(d.them)}</b> <span class="mute">(partner value received ${vf(d.got)}, sent ${vf(d.sent)})</span></p><button data-open="${i}">Open in analyzer</button></div>`).join(''):'<div class="card">No deals meet these settings. Try "About even or better" for your partner, any position, up to 2-for-2, fewer locked players, turn on draft picks, or turn off the fairness filter.</div>'):''}`}
 
 /* ---------- views ---------- */
-function settings(){return `<div class="card two"><label>Keepers per team <input id="keep" type="number" min="1" max="30" value="${S.keepers}" style="width:80px"></label>
+function settings(){return `<div class="card two"><label>Valuation method<br><select id="method" style="width:100%">${Object.entries(METHODS).map(([k,n])=>`<option value="${k}" ${k===S.method?'selected':''}>${n}</option>`).join('')}</select></label><label>Keepers per team <input id="keep" type="number" min="1" max="30" value="${S.keepers}" style="width:80px"></label>
 <label>Priority: <b id="nowl">${S.now}% this season, ${100-S.now}% keepers</b><br><input id="now" type="range" min="0" max="100" step="5" value="${S.now}" style="width:100%;padding:0"></label>
 <label>NFL playoff boost: <b id="bl">up to +${S.boost}%</b><br><input id="boost" type="range" min="0" max="50" step="5" value="${S.boost}" style="width:100%;padding:0"></label>
 <label>Super Bowl boost: <b>up to +${S.sbBoost}%</b><br><input id="sbBoost" type="range" min="0" max="100" step="5" value="${S.sbBoost}" style="width:100%;padding:0"></label></div>`}
@@ -267,6 +283,10 @@ function result(M){
 ${x.k0.filter(p=>!x.k1.includes(p)).length?`<div class="mute">No longer in keeper core: ${x.k0.filter(p=>!x.k1.includes(p)).map(p=>esc(p.name)).join(', ')}</div>`:''}
 ${x.size?`<div class="mute">Roster ${x.size>0?'grows':'shrinks'} by ${Math.abs(x.size)}.${x.size>0?' A player may need to be cut.':''}</div>`:''}</div>`).join('')}</div>
 <div class="card mute">${r[0].score>=.5&&r[1].score>=.5?'Both teams improve, so this is a good offer to send.':r[0].score>=.5&&r[1].score<=-.5?'This favors you. Your partner may turn it down.':r[0].score<=-.5?'This makes your team worse under the current settings.':'The gain for your team is small or one side barely moves.'}</div>`}
+function compare(){
+ const rows=Object.entries(METHODS).map(([k,n])=>{const x=evaluate(model(k));return `<tr><td>${k===S.method?'<b>'+n+'</b>':n}</td>${x.map(t=>`<td class="${t.score>=.5?'up':t.score<=-.5?'dn':''}">${verdict(t.score)} (${vs(t.score)})</td>`).join('')}</tr>`}).join('');
+ const t=S.data.league.teams;
+ return `<div class="card"><h2>This trade under each method</h2><div class="scroll"><table><tr><th>Method</th><th>${esc(t[A].name)}</th><th>${esc(t[B].name)}</th></tr>${rows}</table></div><p class="mute">A result that holds across methods is more trustworthy. Compare the verdicts more than the exact numbers, since each method measures value differently.</p></div>`}
 function valuesView(M){
  const own={};M.L.teams.forEach(t=>(S.data.rosters[t.id]||[]).forEach(x=>own[x]=t.name));
  const list=Object.values(M.P).filter(p=>posF==='ALL'||p.pos===posF).sort((a,b)=>b.val-a.val).slice(0,150);
@@ -275,9 +295,11 @@ function valuesView(M){
 <div class="scroll"><table><tr><th>Player</th><th>Age</th><th>Playoffs</th><th>Super Bowl</th><th>Expected ppg</th><th>This season</th><th>Keeper</th><th>Trade value</th></tr>
 ${list.map(p=>`<tr><td>${esc(p.name)} <span class="mute">${esc(p.pos)} · ${esc(own[p.id]||'free agent')}</span></td><td>${p.age||'–'}</td><td>${ODDS[code(p.team)]!=null?Math.round(p.odds)+'%':'–'}</td><td>${ODDS[code(p.team)]!=null?Math.round(p.sbo)+'%':'–'}</td><td><input type="number" step="0.5" data-over="${esc(p.id)}" value="${p.ppg.toFixed(1)}" style="width:76px" aria-label="Expected points for ${esc(p.name)}"></td><td>${vf(p.vor)}</td><td>${vf(p.fut)}</td><td><b>${vf(p.val)}</b></td></tr>`).join('')}</table></div></div>`}
 const how=`<div class="card"><h2>How values work</h2><p>Values, pick values and verdict scores are shown multiplied by 1,000. Points per game are shown as real points.</p><p><b>Expected ppg</b> is your league's average score per game. With last season loaded, the two years are blended, leaning on this year as games add up. Without it, players with under 4 games are marked down.</p>
-<p><b>This season</b> is points per game above a replacement player: the best one left at that position after every team fills a lineup.</p>
-<p><b>Keeper</b> applies an age adjustment (running backs decline soonest; kickers and defenses count for less), then compares running backs, receivers and tight ends with who would still be available after keepers and the draft fill every roster, so good backups have value. Quarterbacks, kickers and defenses are compared with the best non-starter, since backups there matter less.</p>
-<p><b>NFL playoff boost</b> raises a player's value above replacement by the boost times his NFL team's playoff chance. At +20%, a player on a certain playoff team gains 20% and one on a 50% team gains 10%. Players with no value above replacement do not change. Set it to 0 to turn it off.</p>
+<p><b>Valuation method</b> sets how This season and Keeper values are measured:</p>
+<p><b>Value over replacement</b>: points per game above the best player left at that position after every team fills a lineup (keeper bar for RB, WR and TE is deeper, as below).<br><b>Over waiver wire + depth</b>: points above the average of the three best free agents at the position, plus 10% of all his points.<br><b>Points per game</b>: his average as it is. It favors quarterbacks and deals that collect more players or picks.<br><b>Standard scores</b>: how far he is from the average rostered player at his position, relative to the spread. Players more than one spread below average are 0. Kickers and defenses count half.</p>
+<p>Starting lineup points are the same under every method.</p>
+<p><b>Keeper</b> (under value over replacement) applies an age adjustment (running backs decline soonest; kickers and defenses count for less), then compares running backs, receivers and tight ends with who would still be available after keepers and the draft fill every roster, so good backups have value. Quarterbacks, kickers and defenses are compared with the best non-starter, since backups there matter less.</p>
+<p><b>NFL playoff boost</b> raises a player's value by the boost times his NFL team's playoff chance. At +20%, a player on a certain playoff team gains 20% and one on a 50% team gains 10%. Players with a value of 0 do not change. Lineup points are boosted only on points above replacement. Set it to 0 to turn it off.</p>
 <p><b>Super Bowl boost</b> works the same way using the team's chance to reach the Super Bowl, and adds to the playoff boost. At +25%, a team with a 36% chance adds 9%.</p>
 <p><b>Trade value</b> mixes the two using your priority slider. <b>The verdict</b> uses the change in your best starting lineup, your best keepers and picks, so a 3-for-1 deal does not win just by adding bench players. Empty lineup spots can be filled by the best free agents.</p>
 <p><b>Trade finder</b> checks each other team's top 20 players for 1-for-1, 2-for-1 and 1-for-2 deals, and the top 12 for 2-for-2. It shows up to 3 deals per team and adds draft picks only if you turn that on.</p>
@@ -299,7 +321,7 @@ function render(){
  else if(!M||M.T<2)h+=need;
  else{if(!M.L.teams[A])A=0;if(!M.L.teams[B]||A===B)B=A?0:1;
   h+=`<div class="mute" style="margin-top:10px">${esc(M.L.name)}</div>`+settings();
-  h+=tab==='trade'?`<div class="two">${side(M,0)}${side(M,1)}</div>${result(M)}`:tab==='find'?finderView(M):valuesView(M)}
+  h+=tab==='trade'?`<div class="two">${side(M,0)}${side(M,1)}</div>${result(M)}${give[0].size||give[1].size||picks[0].length||picks[1].length?compare():''}`:tab==='find'?finderView(M):valuesView(M)}
  const sc=[...document.querySelectorAll('.list')].map(e=>e.scrollTop),y=scrollY;
  $('#view').innerHTML=h;document.querySelectorAll('.list').forEach((e,i)=>e.scrollTop=sc[i]||0);scrollTo(0,y)}
 document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;const d=t.dataset;
@@ -332,6 +354,7 @@ document.addEventListener('change',e=>{const t=e.target,d=t.dataset;
  else if(d.team){const i=+d.team;if(i)B=+t.value;else{A=+t.value;S.my=M_id(A);F.move=new Set();F.lock=new Set();stopSearch();save()}give[i]=new Set();picks[i]=[]}
  else if(d.over){if(t.value==='')delete S.over[d.over];else S.over[d.over]=Math.max(0,+t.value)}
  else if(t.id==='keep'){S.keepers=Math.max(1,Math.round(+t.value)||1);S.kset=true}
+ else if(t.id==='method')S.method=t.value;
  else if(t.id==='now')S.now=+t.value;
  else if(t.id==='boost')S.boost=+t.value;
  else if(t.id==='sbBoost')S.sbBoost=+t.value;
