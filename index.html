@@ -148,6 +148,17 @@ ${VERDICTS.map((v,k)=>`<h3>${v} <span class="mute">score ${range[k]}</span></h3>
 <div class="card"><button id="resetverdicts">Restore standard wording and cutoffs</button></div>`}
 let cutMsg='';
 
+/* ---------- NFL week ---------- */
+/* Weeks run Tuesday to Monday, with Week 1 beginning the Tuesday after Labor Day. Checked against the 2026 schedule; later years are estimates. */
+function nflWeek(now=new Date()){
+ const day=(y,m,d)=>Date.UTC(y,m,d)/864e5,today=day(now.getFullYear(),now.getMonth(),now.getDate());
+ const start=y=>day(y,8,1)+(8-new Date(Date.UTC(y,8,1)).getUTCDay())%7+1;
+ let year=now.getFullYear();if(today<start(year))year--;
+ const week=Math.floor((today-start(year))/7)+1,note=year>2026?' (estimated)':'';
+ if(week<=18)return `NFL Week ${week} of 18 · ${year} season${note}`;
+ if(week<=23)return `NFL playoffs · ${year} season${note}`;
+ return `NFL offseason · ${year+1} Week 1 has not started`}
+
 /* ---------- import ---------- */
 const SLOTS=[
  ['league','League settings','TYPE=league',true],
@@ -410,7 +421,7 @@ function render(){
  else{if(!M.L.teams[A])A=0;if(!M.L.teams[B]||A===B)B=A?0:1;
   h+=`<div class="mute" style="margin-top:10px">${esc(M.L.name)}</div>`+settings();
   const picked=give[0].size||give[1].size||picks[0].length||picks[1].length;
-  h+=tab==='trade'?`<p><button id="cleartrade" ${picked?'':'disabled style="opacity:.5;cursor:default"'}>Clear current trade</button></p><div class="two">${side(M,0)}${side(M,1)}</div>${result(M)}${give[0].size||give[1].size||picks[0].length||picks[1].length?compare():''}`:tab==='find'?finderView(M):valuesView(M)}
+  h+=tab==='trade'?`<div class="card"><b>${nflWeek()}</b></div><p><button id="cleartrade" ${picked?'':'disabled style="opacity:.5;cursor:default"'}>Clear current trade</button></p><div class="two">${side(M,0)}${side(M,1)}</div>${result(M)}${give[0].size||give[1].size||picks[0].length||picks[1].length?compare():''}`:tab==='find'?finderView(M):valuesView(M)}
  const sc=[...document.querySelectorAll('.list')].map(e=>e.scrollTop),y=scrollY;
  $('#view').innerHTML=h;document.querySelectorAll('.list').forEach((e,i)=>e.scrollTop=sc[i]||0);scrollTo(0,y)}
 document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;const d=t.dataset;
