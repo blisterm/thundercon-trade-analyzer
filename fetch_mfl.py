@@ -154,6 +154,56 @@ def build(get, year, today=None):
     return data
 
 
+KALSHI = "https://api.elections.kalshi.com/trade-api/v2/markets"
+KALSHI_ALIAS = {"JAC": "JAX", "LA": "LAR", "WSH": "WAS"}
+
+
+def kalshi_price(market):
+    """Percent chance for one market: midpoint of the best bid and ask, else the last trade."""
+    def num(*names):
+        for name in names:
+            try:
+                value = float(market.get(name))
+            except (TypeError, ValueError):
+                continue
+            # dollar fields are 0-1, older cent fields are 0-100
+            return value * 100 if name.endswith("_dollars") else value
+        return None
+    bid = num("yes_bid_dollars", "yes_bid")
+    ask = num("yes_ask_dollars", "yes_ask")
+    if bid and ask and ask >= bid:
+        return (bid + ask) / 2
+    return num("last_price_dollars", "last_price")
+
+
+def kalshi_odds(series="KXNFLPLAYOFF", fetch=None):
+    """Chance each team makes the playoffs, from Kalshi's public (no key needed) market data."""
+    def default_fetch(params):
+        url = KALSHI + "?" + urllib.parse.urlencode(params)
+        request = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "thundercon-trade-analyzer"})
+        with urllib.request.urlopen(request, timeout=30) as reply:
+            return json.load(reply)
+    fetch = fetch or default_fetch
+    odds, cursor = {}, ""
+    for _ in range(10):
+        params = {"series_ticker": series, "status": "open", "limit": 200}
+        if cursor:
+            params["cursor"] = cursor
+        body = fetch(params)
+        for market in body.get("markets", []):
+            team = str(market.get("ticker", "")).rsplit("-", 1)[-1].upper()
+            team = KALSHI_ALIAS.get(team, team)
+            price = kalshi_price(market)
+            if price is not None and 0 <= price <= 100:
+                odds[team] = round(price, 1)
+        cursor = body.get("cursor") or ""
+        if not cursor:
+            break
+    if len(odds) < 28:
+        raise MFLError(f"Kalshi returned {len(odds)} teams, expected 32.")
+    return odds
+
+
 def main(output):
     host, year, league_id = parse_url(os.environ.get("MFL_URL"))
     apikey = os.environ.get("MFL_APIKEY", "").strip()
@@ -164,8 +214,14 @@ def main(output):
     data = build(get, year)
     # rebuilt from its parts, so nothing else pasted into the secret (such as a key) is published
     data["url"] = f"https://{host}/{year}/home/{league_id}"
+    saved = {"updated": datetime.now(timezone.utc).isoformat(), "data": data}
+    try:  # optional: if Kalshi is down the rest of the update still goes out
+        saved["kalshi"] = {"updated": saved["updated"], "odds": kalshi_odds()}
+        print(f"Saved Kalshi playoff odds for {len(saved['kalshi']['odds'])} teams.")
+    except Exception as error:
+        print(f"Kalshi odds skipped: {error}")
     with open(output, "w", encoding="utf-8") as handle:
-        json.dump({"updated": datetime.now(timezone.utc).isoformat(), "data": data}, handle, separators=(",", ":"))
+        json.dump(saved, handle, separators=(",", ":"))
     print(f"Saved {len(data['rosters'])} rosters and {len(data['players'])} players.")
 
 
