@@ -92,7 +92,7 @@ function oddsView(){
  const n=pending?Object.keys(pending).length:0,total=pending?Object.values(pending).reduce((a,x)=>a+x,0):0,want=sb?200:1400,odd=n>=28&&Math.abs(total-want)>want*.2;
  const grid=(title,key,fn,date,start)=>`<div class="card"><h2>${title}</h2><p class="mute">${date?'You last updated these on '+esc(date)+'.':start} You can also edit any team by hand.</p>${Object.keys(ODDS).sort().map(c=>`<label class="chip">${c} <input type="number" min="0" max="100" step="any" data-${key}="${c}" value="${fn(c)}" style="width:76px"></label>`).join('')}<p><button data-reset="${key}">Restore starting numbers</button></p></div>`;
  return `<div class="card"><h2>Update odds by pasting</h2>
-<p class="mute">Playoff odds now refresh automatically every morning from Kalshi. Pasting or editing below is only needed to override them, and the next morning's update replaces your changes. Super Bowl odds are still manual.</p>
+<p class="mute">Playoff odds now refresh automatically every morning from Kalshi. Pasting or editing below is only needed to override them, and the next morning's update replaces your changes. Super Bowl odds (conference winner prices) update the same way.</p>
 <p><label>What are you pasting? <select id="kind"><option value="po" ${sb?'':'selected'}>Chance to make the playoffs</option><option value="sb" ${sb?'selected':''}>Chance to reach the Super Bowl</option></select></label><br>
 <label>Which percentage after each team name? <select id="col">${[1,2,3].map(i=>`<option value="${i}" ${i===col?'selected':''}>${['First','Second','Third'][i-1]}</option>`).join('')}</select></label></p>
 <p>Copy a table from ${sb?`<a style="color:var(--acc)" target="_blank" rel="noopener" href="https://kalshi.com/nfl/super-bowl-odds">Kalshi's Super Bowl odds</a>. Use the <b>Conference</b> column (winning the conference means reaching the Super Bowl), which is normally the second percentage. Do not use the chance to win the Super Bowl.`:`<a style="color:var(--acc)" target="_blank" rel="noopener" href="https://kalshi.com/nfl/playoff-odds">Kalshi's playoff odds</a>, which normally needs the first percentage.`}</p>
@@ -504,7 +504,7 @@ document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)r
  else if(t.id==='readodds'){draft=$('#oddstext').value;const x=readOdds(draft,col);pending=Object.keys(x).length?x:null;oddsMsg=pending?'':'No team percentages found in that position. Copy text that shows team names next to percentages (not +150 style betting odds).'}
  else if(t.id==='applyodds'){const today=new Date().toLocaleDateString();if(kind==='sb'){S.sb={...S.sb,...pending};S.sbDate=today}else{S.odds={...S.odds,...pending};S.oddsDate=today}pending=null;draft='';oddsMsg='';save()}
  else if(t.id==='cancelodds')pending=null;
- else if(d.reset){if(d.reset==='sb'){S.sb={};delete S.sbDate}else{S.odds={};delete S.oddsDate;delete S.oddsKalshi}pending=null;save()}
+ else if(d.reset){if(d.reset==='sb'){S.sb={};delete S.sbDate;delete S.sbKalshi}else{S.odds={};delete S.oddsDate;delete S.oddsKalshi}pending=null;save()}
  else if(t.id==='wipe'){if(t.textContent!=='Tap again to clear'){t.textContent='Tap again to clear';return}S={...DEF,data:{},over:{}};give=[new Set(),new Set()];picks=[[],[]];msg={};save()}
  else return;render()});
 document.addEventListener('toggle',e=>{if(e.target.id==='locks')locksOpen=e.target.open;if(e.target.id==='moves')movesOpen=e.target.open},true);
@@ -556,6 +556,7 @@ if(/^https?:$/.test(location.protocol))fetch('data.json',{cache:'no-store'}).the
  const d=j?.data;if(!d?.league?.teams||!d.rosters||!d.players||!d.avg)return;
  const first=!S.data.rosters||S.demo;if(S.demo)S.over={};
  const k=j.kalshi;if(k?.odds&&Object.keys(k.odds).length>=28&&S.oddsKalshi!==k.updated){S.odds={...k.odds};S.oddsDate=new Date(k.updated).toLocaleDateString()+' from Kalshi';S.oddsKalshi=k.updated}
+ if(k?.sb&&Object.keys(k.sb).length>=28&&S.sbKalshi!==k.updated){S.sb={...k.sb};S.sbDate=new Date(k.updated).toLocaleDateString()+' from Kalshi';S.sbKalshi=k.updated}
  stopSearch();restored=false;S.data=d;S.demo=false;if(parseUrl(d.url||''))S.url=d.url;auto=new Date(j.updated);if(first){tab='trade';A=0;B=1}
  give=[new Set(),new Set()];save();render()}).catch(()=>{});
 </script>

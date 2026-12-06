@@ -176,8 +176,8 @@ def kalshi_price(market):
     return num("last_price_dollars", "last_price")
 
 
-def kalshi_odds(series="KXNFLPLAYOFF", fetch=None):
-    """Chance each team makes the playoffs, from Kalshi's public (no key needed) market data."""
+def kalshi_series(series, fetch=None):
+    """Percent chance per team for one Kalshi series (public market data, no key needed)."""
     def default_fetch(params):
         url = KALSHI + "?" + urllib.parse.urlencode(params)
         request = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "thundercon-trade-analyzer"})
@@ -199,8 +199,25 @@ def kalshi_odds(series="KXNFLPLAYOFF", fetch=None):
         cursor = body.get("cursor") or ""
         if not cursor:
             break
+    return odds
+
+
+def kalshi_odds(fetch=None):
+    """Chance each team makes the playoffs."""
+    odds = kalshi_series("KXNFLPLAYOFF", fetch)
     if len(odds) < 28:
-        raise MFLError(f"Kalshi returned {len(odds)} teams, expected 32.")
+        raise MFLError(f"Kalshi returned {len(odds)} playoff teams, expected 32.")
+    return odds
+
+
+def kalshi_superbowl(fetch=None):
+    """Chance each team wins its conference (so reaches the Super Bowl): AFC and NFC markets combined."""
+    odds = {}
+    for series in ("KXNFLAFCCHAMP", "KXNFLNFCCHAMP"):
+        part = kalshi_series(series, fetch)
+        if len(part) < 12:
+            raise MFLError(f"Kalshi returned {len(part)} teams for {series}, expected 16.")
+        odds.update(part)
     return odds
 
 
@@ -220,6 +237,11 @@ def main(output):
         print(f"Saved Kalshi playoff odds for {len(saved['kalshi']['odds'])} teams.")
     except Exception as error:
         print(f"Kalshi odds skipped: {error}")
+    try:
+        saved.setdefault("kalshi", {"updated": saved["updated"]})["sb"] = kalshi_superbowl()
+        print(f"Saved Kalshi conference odds for {len(saved['kalshi']['sb'])} teams.")
+    except Exception as error:
+        print(f"Kalshi Super Bowl odds skipped: {error}")
     with open(output, "w", encoding="utf-8") as handle:
         json.dump(saved, handle, separators=(",", ":"))
     print(f"Saved {len(data['rosters'])} rosters and {len(data['players'])} players.")
