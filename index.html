@@ -59,7 +59,7 @@ const ALIAS={GBP:'GB',KCC:'KC',NEP:'NE',NOS:'NO',SFO:'SF',TBB:'TB',LVR:'LV',OAK:
 const code=t=>ALIAS[String(t).toUpperCase()]||String(t).toUpperCase();
 const chance=t=>{const c=code(t);return S.odds?.[c]??ODDS[c]??0};
 const sbChance=t=>{const c=code(t);return S.sb?.[c]??SBODDS[c]??0};
-const DEF={done:[],spots:1,lastWeek:0,bands:{hi:60,lo:20},labels:{me:[],them:[]},cut:{mild:500,clear:2000},method:'vor',rounds:9,rookies:[],disc:20,youth:10,chart:{},keepers:11,now:25,boost:20,odds:{},sbBoost:25,sb:{},url:'',data:{},over:{},demo:false};
+const DEF={done:[],spots:1,lastWeek:0,bands:{hi:60,lo:20},labels:{me:[],them:[]},cut:{mild:500,clear:2000},method:'vor',rounds:9,rookies:[],disc:20,youth:10,chart:{},keepers:11,now:25,statusW:{c:90,b:50,o:10},useMine:false,boost:20,odds:{},sbBoost:25,sb:{},url:'',data:{},over:{},demo:false};
 let S={...DEF};try{S={...DEF,...JSON.parse(localStorage.getItem(KEY)||'{}')}}catch(e){}
 if(!S.kset)S.keepers=11;
 let tab=S.data.rosters?'trade':'data',A=0,B=1,give=[new Set(),new Set()],picks=[[],[]],q=['',''],msg={},posF='ALL',teamF='ALL',locksOpen=false,movesOpen=false;
@@ -203,6 +203,17 @@ function contention(){
  return{rows,n,spots}}
 const pc=p=>p>0&&p<.005?'<1%':p<1&&p>.995?'>99%':Math.round(p*100)+'%';
 const badge=x=>`<span class="${x.status==='Contending'?'up':x.status==='Out of the race'?'dn':''}"><b>${x.status}</b> (${pc(x.p)})</span>`;
+/* priority for one team: its own slider setting, or, while games remain, what its standings status suggests */
+const stMemo=new WeakMap();
+function statusOf(id){
+ const key=[weeksLeft(),S.spots,S.bands.hi,S.bands.lo,S.lastWeek].join(),m=stMemo.get(S.data);
+ if(!m||m.key!==key)stMemo.set(S.data,{key,c:contention()});
+ return stMemo.get(S.data).c?.rows.find(r=>r.t.id===id)?.status}
+const SW=s=>s==='Contending'?S.statusW.c:s==='On the bubble'?S.statusW.b:S.statusW.o;
+function teamW(id,mine){
+ if(mine&&!S.useMine)return S.now/100;
+ const s=weeksLeft()>0?statusOf(id):null;
+ return s?SW(s)/100:S.now/100}
 function standingsLine(id){const x=contention()?.rows.find(r=>r.t.id===id);return x?`<div>${badge(x)} <span class="mute">${x.r[0]}-${x.r[1]}${x.r[2]?'-'+x.r[2]:''}, ${x.back} GB</span></div>`:''}
 function standingsView(){
  const c=contention();
@@ -327,13 +338,13 @@ function freeAgents(M){if(!M.fa){const owned=new Set(Object.values(S.data.roster
 function evaluate(M,teams=[A,B],give_=give,picks_=picks){
  const t=[M.L.teams[teams[0]],M.L.teams[teams[1]]],give=give_,picks=picks_;
  return [0,1].map(i=>{const o=1-i,before=S.data.rosters[t[i].id]||[],after=before.filter(x=>!give[i].has(x)).concat([...give[o]]);
-  const sum=(s,pk)=>[...s].reduce((a,id)=>a+(M.P[id]?.val||0),0)+pk.reduce((a,p)=>a+(1-M.w)*M.pick(p.r,p.s),0);
+  const w=teamW(t[i].id,i===0),sum=(s,pk)=>[...s].reduce((a,id)=>{const p=M.P[id];return a+(p?w*p.vor+(1-w)*p.fut:0)},0)+pk.reduce((a,p)=>a+(1-w)*M.pick(p.r,p.s),0);
   /* empty spots can be filled from the waiver wire */
   const fa=freeAgents(M);
   const dl=lineup(after.concat(fa),M.P,M.L).pts-lineup(before.concat(fa),M.P,M.L).pts,k0=keepersOf(before,M),k1=keepersOf(after,M);
   const tot=k=>k.reduce((a,p)=>a+p.fut,0),dk=tot(k1)-tot(k0);
   const dp=picks[o].reduce((a,p)=>a+M.pick(p.r,p.s),0)-picks[i].reduce((a,p)=>a+M.pick(p.r,p.s),0);
-  return{team:t[i],dl,dk,dp,k0,k1,got:sum(give[o],picks[o]),sent:sum(give[i],picks[i]),score:M.w*dl+(1-M.w)*(dk+dp),size:after.length-before.length}})}
+  return{team:t[i],dl,dk,dp,k0,k1,got:sum(give[o],picks[o]),sent:sum(give[i],picks[i]),w,score:w*dl+(1-w)*(dk+dp),size:after.length-before.length}})}
 const VERDICTS=['Clear win','Helps','About even','Hurts','Clear loss'];
 const mild=()=>S.cut.mild/SCALE,clear=()=>S.cut.clear/SCALE;
 const tier=s=>s>=clear()?0:s>=mild()?1:s>-mild()?2:s>-clear()?3:4;
@@ -354,7 +365,7 @@ function pickOptions(M){
   for(let n=1;n<=F.maxPicks;n++)for(const c of combos(ps,n))opts.push({mine:[],theirs:[],[side]:c,v:(side==='mine'?1:-1)*c.reduce((t,p)=>t+M.pick(p.r,p.s),0),n})}
  return opts.sort((a,b)=>a.n-b.n||Math.abs(a.v)-Math.abs(b.v))}
 function balance(M,x,y,opts){
- for(const o of opts){const worth=l=>(1-M.w)*l.reduce((t,p)=>t+M.pick(p.r,p.s),0),shift=(1-M.w)*o.v,me=x.score-shift,them=y.score+shift,got=y.got+worth(o.mine),sent=y.sent+worth(o.theirs);
+ for(const o of opts){const worth=l=>(1-y.w)*l.reduce((t,p)=>t+M.pick(p.r,p.s),0),me=x.score-(1-x.w)*o.v,them=y.score+(1-y.w)*o.v,got=y.got+worth(o.mine),sent=y.sent+worth(o.theirs);
   if(me<.5||(F.partner==='clear'?them<.5:F.partner==='gain'?them<.05:them<=-.5))continue;
   if(F.fair&&got<sent*.9)continue;
   return{me,them,got,sent,picks:[o.mine,o.theirs],np:o.n}}
@@ -410,6 +421,9 @@ ${found&&!found.busy?(found.list.length?`<p class="mute">Showing the best ${foun
 /* ---------- views ---------- */
 function settings(){return `<div class="card two"><label>Valuation method<br><select id="method" style="width:100%">${Object.entries(METHODS).map(([k,n])=>`<option value="${k}" ${k===S.method?'selected':''}>${n}</option>`).join('')}</select></label><label>Keepers per team <input id="keep" type="number" min="1" max="30" value="${S.keepers}" style="width:80px"></label>
 <label>Priority: <b id="nowl">${S.now}% this season, ${100-S.now}% keepers</b><br><input id="now" type="range" min="0" max="100" step="5" value="${S.now}" style="width:100%;padding:0"></label>
+<label><input type="checkbox" id="useMine" ${S.useMine?'checked':''}> Set my own priority from my team's status too</label>
+<div class="mute">Your partner's priority always follows their standings status while games remain. Before the season starts, and after it ends, everyone uses your slider.</div>
+<label>Priority by status (this season %): Contending <input type="number" min="0" max="100" step="5" id="sw_c" value="${S.statusW.c}" style="width:64px"> On the bubble <input type="number" min="0" max="100" step="5" id="sw_b" value="${S.statusW.b}" style="width:64px"> Out of the race <input type="number" min="0" max="100" step="5" id="sw_o" value="${S.statusW.o}" style="width:64px"></label>
 <label>NFL playoff boost: <b id="bl">up to +${S.boost}%</b><br><input id="boost" type="range" min="0" max="50" step="5" value="${S.boost}" style="width:100%;padding:0"></label>
 <label>Super Bowl boost: <b>up to +${S.sbBoost}%</b><br><input id="sbBoost" type="range" min="0" max="100" step="5" value="${S.sbBoost}" style="width:100%;padding:0"></label></div>`}
 function dataView(){
@@ -433,7 +447,7 @@ ${standingsLine(M.L.teams[ti].id)}
 function result(M){
  if(!give[0].size&&!give[1].size&&!picks[0].length&&!picks[1].length)return '<div class="card mute">Select players or picks to see the analysis.</div>';
  const r=evaluate(M);
- return `<div class="two">${r.map((x,i)=>`<div class="card"><div class="mute">${esc(x.team.name)}</div><div class="big ${tone(x.score)}">${esc(verdict(x.score,i))} (${vs(x.score)})</div>
+ return `<div class="two">${r.map((x,i)=>`<div class="card"><div class="mute">${esc(x.team.name)} · priority ${Math.round(x.w*100)}% this season</div><div class="big ${tone(x.score)}">${esc(verdict(x.score,i))} (${vs(x.score)})</div>
 <table><tr><td>Starting lineup, points per game${S.boost||S.sbBoost?' (odds-weighted)':''}</td><td class="${cls(x.dl)}">${sg(x.dl)}</td></tr><tr><td>Keeper core value</td><td class="${cls(x.dk)}">${vs(x.dk)}</td></tr><tr><td>Draft pick value</td><td class="${cls(x.dp)}">${vs(x.dp)}</td></tr><tr><td>Total value received / sent</td><td>${vf(x.got)} / ${vf(x.sent)}</td></tr></table>
 <h3>Best keepers after trade</h3>${x.k1.map(p=>`<span class="chip">${x.k0.includes(p)?'':'🆕 '}${esc(p.name)} ${vf(p.fut)}</span>`).join('')}
 ${x.k0.filter(p=>!x.k1.includes(p)).length?`<div class="mute">No longer in keeper core: ${x.k0.filter(p=>!x.k1.includes(p)).map(p=>esc(p.name)).join(', ')}</div>`:''}
@@ -459,7 +473,7 @@ const how=`<div class="card"><h2>How values work</h2><p>Values, pick values and 
 <p><b>Keeper</b> (under value over replacement) applies an age adjustment (running backs decline soonest; kickers and defenses count for less), then compares running backs, receivers and tight ends with who would still be available after keepers and all draft rounds fill every roster, so good backups have value. Quarterbacks, kickers and defenses are compared with the best non-starter, since backups there matter less.</p>
 <p><b>NFL playoff boost</b> raises a player's value by the boost times his NFL team's playoff chance. At +20%, a player on a certain playoff team gains 20% and one on a 50% team gains 10%. Players with a value of 0 do not change. Lineup points are boosted only on points above replacement. Set it to 0 to turn it off.</p>
 <p><b>Super Bowl boost</b> works the same way using the team's chance to reach the Super Bowl, and adds to the playoff boost. At +25%, a team with a 36% chance adds 9%.</p>
-<p><b>Trade value</b> mixes the two using your priority slider. <b>The verdict</b> uses the change in your best starting lineup, your best keepers and picks, so a 3-for-1 deal does not win just by adding bench players. Empty lineup spots can be filled by the best free agents.</p>
+<p><b>Trade value</b> mixes the two using your priority slider. <b>Each team is scored with its own priority:</b> yours is the slider, and your partner's follows their standings status (a contender leans on this season, an out-of-the-race team leans on keepers and picks), which is why contender-for-seller deals show up as good for both sides. Players beyond a team's keeper limit count for little to that team, so keeper cut-down trades before the draft also work. <b>The verdict</b> uses the change in your best starting lineup, your best keepers and picks, so a 3-for-1 deal does not win just by adding bench players. Empty lineup spots can be filled by the best free agents.</p>
 <p><b>Trade finder</b> checks each other team's top 20 players for 1-for-1, 2-for-1 and 1-for-2 deals, and the top 12 for 2-for-2. It shows up to 3 deals per team and adds draft picks only if you turn that on.</p>
 <p><b>Picks</b> are worth the player likely to be available at that spot in one combined draft, after all keepers are removed and your rookie list is added. The draft order is the same every round. You can override any pick on the Draft picks tab.</p>
 <p>You can change the verdict wording and cutoffs on the Settings tab.</p>
@@ -540,6 +554,8 @@ document.addEventListener('change',e=>{const t=e.target,d=t.dataset;
  else if(t.id==='rounds'){S.rounds=Math.min(30,Math.max(1,Math.round(+t.value)||9));picks=picks.map(l=>l.filter(p=>p.r<=S.rounds))}
  else if(d.chart){const c={...S.chart[S.method]};if(t.value==='')delete c[d.chart];else c[d.chart]=Math.max(0,+t.value)/SCALE;S.chart={...S.chart,[S.method]:c}}
  else if(t.id==='now')S.now=+t.value;
+ else if(t.id==='useMine')S.useMine=t.checked;
+ else if(/^sw_[cbo]$/.test(t.id))S.statusW={...S.statusW,[t.id[3]]:Math.min(100,Math.max(0,+t.value||0))};
  else if(t.id==='boost')S.boost=+t.value;
  else if(t.id==='sbBoost')S.sbBoost=+t.value;
  else if(t.id==='kind'){kind=t.value;col=kind==='sb'?2:1;pending=null;oddsMsg='';draft=$('#oddstext').value}
