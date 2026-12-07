@@ -18,6 +18,7 @@ h2{font-size:18px;margin:0 0 8px;color:var(--navy)}h3{font-size:15px;margin:12px
 .card>h2:first-child{margin:-14px -14px 12px;padding:6px 14px;background:var(--red);color:#fff;font-size:15px}
 button,select,input,textarea{font:inherit;color:inherit;background:#fff;border:1px solid #9fb0cb;border-radius:4px;padding:7px 10px;max-width:100%}
 button{cursor:pointer;background:#f1f5fb}button:hover{background:#e4ecf8}
+button.navy{background:#002e63;color:#fff;border-color:#002e63;font-weight:700;font-family:'Roboto Condensed',sans-serif;padding:8px 14px}button.navy:hover{background:#0b4a94}
 button.pri{background:var(--navy);color:#fff;border-color:var(--navy);text-transform:uppercase;font-family:'Roboto Condensed',sans-serif}
 nav{display:flex;gap:0;margin:0 -14px;flex-wrap:wrap;background:var(--navy);border-bottom:4px solid var(--navy2)}
 nav button{background:transparent;color:#fff;border:0;border-radius:0;padding:12px 14px;font-size:15px;font-weight:700;border-right:1px solid #0b4a94}
@@ -491,7 +492,7 @@ function render(){
  else{if(!M.L.teams[A])A=0;if(!M.L.teams[B]||A===B)B=A?0:1;
   h+=`<div class="mute" style="margin-top:10px">${esc(M.L.name)}</div>`+settings();
   const picked=give[0].size||give[1].size||picks[0].length||picks[1].length;
-  h+=tab==='trade'?`<div class="card"><b>${nflWeek()}</b></div><p><button id="cleartrade" ${picked?'':'disabled style="opacity:.5;cursor:default"'}>Clear current trade</button></p><div class="two">${side(M,0)}${side(M,1)}</div>${result(M)}${give[0].size||give[1].size||picks[0].length||picks[1].length?compare():''}`:tab==='find'?finderView(M):valuesView(M)}
+  h+=tab==='trade'?`<div class="card"><b>${nflWeek()}</b></div><p><button id="cleartrade" class="navy" ${picked?'':'disabled style="opacity:.5;cursor:default"'}>Clear current trade</button></p><div class="two">${side(M,0)}${side(M,1)}</div>${result(M)}${give[0].size||give[1].size||picks[0].length||picks[1].length?compare():''}`:tab==='find'?finderView(M):valuesView(M)}
  const sc=[...document.querySelectorAll('.list')].map(e=>e.scrollTop),y=scrollY;
  $('#view').innerHTML=h;document.querySelectorAll('.list').forEach((e,i)=>e.scrollTop=sc[i]||0);scrollTo(0,y)}
 document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;const d=t.dataset;
