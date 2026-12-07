@@ -360,6 +360,8 @@ function pickKeepers(players){
   else if(p.pos==='WR'||p.pos==='TE'){if(wt>=S.capWT)continue;wt++}
   out.push(p)}
  return out}
+/* display order for keepers: QB, RB, WR/TE together, PK, then Def */
+const posRank=pos=>({QB:0,RB:1,WR:2,TE:2,PK:3,PN:4,Def:5}[pos]??6);
 const keepersOf=(ids,M)=>pickKeepers(ids.map(i=>M.P[i]).filter(Boolean));
 function freeAgents(M){if(!M.fa){const owned=new Set(Object.values(S.data.rosters).flat()),n={};M.fa=Object.values(M.P).filter(p=>!owned.has(p.id)).sort((a,b)=>b.wp-a.wp).filter(p=>(n[p.pos]=(n[p.pos]||0)+1)<=2).map(p=>p.id)}return M.fa}
 function evaluate(M,teams=[A,B],give_=give,picks_=picks){
@@ -498,7 +500,7 @@ function result(M){
  const r=evaluate(M);
  return `<div class="two">${r.map((x,i)=>`<div class="card"><div class="mute">${esc(x.team.name)} · priority ${Math.round(x.w*100)}% this season</div><div class="big ${tone(x.score)}">${esc(verdict(x.score,i))} (${vs(x.score)})</div>
 <table><tr><td>Starting lineup, points per game${S.boost||S.sbBoost?' (odds-weighted)':''}</td><td class="${cls(x.dl)}">${sg(x.dl)}</td></tr><tr><td>Keeper core value</td><td class="${cls(x.dk)}">${vs(x.dk)}</td></tr><tr><td>Draft pick value</td><td class="${cls(x.dp)}">${vs(x.dp)}</td></tr><tr><td>Total value received / sent</td><td>${vf(x.got)} / ${vf(x.sent)}</td></tr></table>
-<h3>Best keepers after trade</h3>${x.k1.map(p=>`<span class="chip">${x.k0.includes(p)?'':'🆕 '}${esc(p.name)} ${vf(p.fut)}</span>`).join('')}
+<h3>Best keepers after trade</h3>${[...x.k1].sort((a,b)=>posRank(a.pos)-posRank(b.pos)||b.fut-a.fut).map(p=>`<span class="chip">${x.k0.includes(p)?'':'🆕 '}<span class="mute">${esc(p.pos)}</span> ${esc(p.name)} ${vf(p.fut)}</span>`).join('')}
 ${x.k0.filter(p=>!x.k1.includes(p)).length?`<div class="mute">No longer in keeper core: ${x.k0.filter(p=>!x.k1.includes(p)).map(p=>esc(p.name)).join(', ')}</div>`:''}
 ${x.size?`<div class="mute">Roster ${x.size>0?'grows':'shrinks'} by ${Math.abs(x.size)}.${x.size>0?' A player may need to be cut.':''}</div>`:''}</div>`).join('')}</div>
 <div class="card mute">${tier(r[0].score)<2&&tier(r[1].score)<2?'Both teams improve, so this is a good offer to send.':tier(r[0].score)<2&&tier(r[1].score)>2?'This favors you. Your partner may turn it down.':tier(r[0].score)>2?'This makes your team worse under the current settings.':'The gain for your team is small or one side barely moves.'}</div>`}
