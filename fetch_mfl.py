@@ -141,6 +141,27 @@ def build(get, year, today=None):
             data["standings"] = standings(get(year, TYPE="leagueStandings"))
         except (MFLError, KeyError, ValueError) as err:
             print(f"Warning: standings skipped ({err})")
+    try:  # optional: injury report from MFL itself
+        injuries = {}
+        for row in many((get(year, TYPE="injuries").get("injuries") or {}).get("injury")):
+            if row.get("id") and row.get("status"):
+                injuries[row["id"]] = [clean(row["status"]), clean(row.get("details"))]
+        data["injuries"] = injuries
+        print(f"Saved {len(injuries)} injury reports.")
+    except (MFLError, KeyError, ValueError, AttributeError) as err:
+        print(f"Warning: injuries skipped ({err})")
+    try:  # optional: market price (average draft position) from MFL's ADP report
+        adp = {}
+        report = get(year, TYPE="adp", PERIOD="ALL", FCOUNT=12, IS_PPR=2, IS_KEEPER="K", IS_MOCK=1, CUTOFF=5, ROOKIES=0, INJURED=1)
+        for row in many((report.get("adp") or {}).get("player")):
+            try:
+                adp[row["id"]] = round(float(row["averagePick"]), 1)
+            except (KeyError, TypeError, ValueError):
+                continue
+        data["adp"] = adp
+        print(f"Saved ADP for {len(adp)} players.")
+    except (MFLError, KeyError, ValueError, AttributeError) as err:
+        print(f"Warning: ADP skipped ({err})")
     wanted = {i for ids in data["rosters"].values() for i in ids} | set(data["avg"]) | set(data.get("prior", {}))
     players = {}
     for p in many(get(year, TYPE="players", DETAILS=1)["players"].get("player")):
