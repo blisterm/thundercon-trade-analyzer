@@ -60,7 +60,7 @@ const ALIAS={GBP:'GB',KCC:'KC',NEP:'NE',NOS:'NO',SFO:'SF',TBB:'TB',LVR:'LV',OAK:
 const code=t=>ALIAS[String(t).toUpperCase()]||String(t).toUpperCase();
 const chance=t=>{const c=code(t);return S.odds?.[c]??ODDS[c]??0};
 const sbChance=t=>{const c=code(t);return S.sb?.[c]??SBODDS[c]??0};
-const DEF={done:[],spots:1,lastWeek:0,bands:{hi:60,lo:20},labels:{me:[],them:[]},cut:{mild:500,clear:2000},method:'vor',rounds:9,rookies:[],disc:20,youth:10,chart:{},keepers:11,adpOn:true,adpW:40,now:25,boost:20,odds:{},sbBoost:25,sb:{},url:'',data:{},over:{},demo:false};
+const DEF={done:[],spots:1,lastWeek:0,bands:{hi:60,lo:20},labels:{me:[],them:[]},cut:{mild:500,clear:2000},method:'vor',rounds:9,rookies:[],disc:20,youth:10,chart:{},keepers:11,capRB:4,capWT:5,adpOn:true,adpW:40,now:25,boost:20,odds:{},sbBoost:25,sb:{},url:'',data:{},over:{},demo:false};
 let S={...DEF};try{S={...DEF,...JSON.parse(localStorage.getItem(KEY)||'{}')}}catch(e){}
 if(!S.kset)S.keepers=11;
 let tab=S.data.rosters?'trade':'data',A=0,B=1,give=[new Set(),new Set()],picks=[[],[]],q=['',''],msg={},posF='ALL',teamF='ALL',locksOpen=false,movesOpen=false;
@@ -332,7 +332,8 @@ function model(method=S.method){
    zv=(pos,x)=>{const t=st[pos],k=/^(PK|PN|Def)$/.test(pos)?.5:1;return t.sd>0&&x>0?Math.max(0,(x-t.m)/t.sd+1)*unit*k:0};
    all.forEach(p=>{p.vor=zv(p.pos,p.ppg);p.fut=zv(p.pos,p.adj)})}}
  /* pick values use the pool before any playoff boost, since a pick has no NFL team */
- const vets=all.map(p=>({name:p.name,pos:p.pos,fut:p.fut})).sort((a,b)=>b.fut-a.fut);
+ const vets=all.map(p=>({id:p.id,name:p.name,pos:p.pos,fut:p.fut})).sort((a,b)=>b.fut-a.fut);
+ const kept=new Set();Object.values(d.rosters).forEach(ids=>pickKeepers(ids.map(i=>P[i]).filter(Boolean)).forEach(p=>kept.add(p.id)));
  /* market check: a player's keeper value is blended toward the value of whoever the market ranks at the same spot (ADP rank). It touches keeper value only, so a hurt star keeps his long-term price. */
  if(S.adpOn&&d.adp){
   const byAdp=all.filter(p=>d.adp[p.id]!=null).sort((a,b)=>d.adp[a.id]-d.adp[b.id]),futs=all.map(p=>p.fut).sort((a,b)=>b-a),a=S.adpW/100;
@@ -344,13 +345,22 @@ function model(method=S.method){
   let fut;if(method==='ppg')fut=adj;else if(method==='waiver')fut=Math.max(0,adj-wst[x.pos].fut)+DEPTH*Math.max(0,adj);else if(method==='z')fut=zv(x.pos,adj);
   else fut=Math.max(0,adj-(/^(RB|WR|TE)$/.test(x.pos)?Math.min(deep[x.pos],repl[x.pos]):repl[x.pos]));
   return{name:x.name,pos:x.pos,ppg:x.ppg,est:x.est,fut:Math.max(0,fut),rookie:true}});
- const board=vets.slice(T*S.keepers).concat(rookies).sort((a,b)=>b.fut-a.fut);
+ const board=(kept.size?vets.filter(p=>!kept.has(p.id)):vets.slice(T*S.keepers)).concat(rookies).sort((a,b)=>b.fut-a.fut);
  /* same draft order every round */
  const likely=(r,slot)=>board[(r-1)*T+Math.floor(T*{early:.17,mid:.5,late:.83}[slot])];
  const calc=(r,slot)=>likely(r,slot)?.fut||0;
  const pick=(r,slot)=>S.chart[method]?.[r+'-'+slot]??calc(r,slot);
  return{P,L,T,w,repl,pick,calc,likely,rookies,board}}
-const keepersOf=(ids,M)=>ids.map(i=>M.P[i]).filter(Boolean).sort((a,b)=>b.fut-a.fut).slice(0,S.keepers);
+/* league keeper rules: at most capRB running backs and capWT receivers and tight ends combined (WR and TE count as one position) */
+function pickKeepers(players){
+ const out=[];let rb=0,wt=0;
+ for(const p of [...players].sort((a,b)=>b.fut-a.fut)){
+  if(out.length>=S.keepers)break;
+  if(p.pos==='RB'){if(rb>=S.capRB)continue;rb++}
+  else if(p.pos==='WR'||p.pos==='TE'){if(wt>=S.capWT)continue;wt++}
+  out.push(p)}
+ return out}
+const keepersOf=(ids,M)=>pickKeepers(ids.map(i=>M.P[i]).filter(Boolean));
 function freeAgents(M){if(!M.fa){const owned=new Set(Object.values(S.data.rosters).flat()),n={};M.fa=Object.values(M.P).filter(p=>!owned.has(p.id)).sort((a,b)=>b.wp-a.wp).filter(p=>(n[p.pos]=(n[p.pos]||0)+1)<=2).map(p=>p.id)}return M.fa}
 function evaluate(M,teams=[A,B],give_=give,picks_=picks){
  const t=[M.L.teams[teams[0]],M.L.teams[teams[1]]],give=give_,picks=picks_;
@@ -459,7 +469,7 @@ ${F.usePicks?`<p><label>Most picks added to a deal <select id="maxPicks">${[1,2]
 ${found&&!found.busy?(found.list.length?`<p class="mute">Showing the best ${found.list.length} of ${found.total} deals where you gain at least 500 and your partner meets your setting. ${F.usePicks?'Picks appear only where a deal needs them.':'Draft picks are not included.'}</p>`+found.list.map((d,i)=>`<div class="card"><div class="mute">With ${esc(M.L.teams[d.b].name)}</div><div class="two"><div><div class="mute">You send</div>${names(d.give,d.picks[0])}</div><div><div class="mute">You get</div>${names(d.get,d.picks[1])}</div></div><p>You <b class="up">${vs(d.me)}</b> · Partner <b class="${cls(d.them)}">${vs(d.them)}</b> <span class="mute">(partner value received ${vf(d.got)}, sent ${vf(d.sent)})</span></p><button data-open="${i}">Open in analyzer</button></div>`).join(''):'<div class="card">No deals meet these settings. Try "About even or better" for your partner, any position, up to 2-for-2, fewer locked players, turn on draft picks, or turn off the fairness filter.</div>'):''}`}
 
 /* ---------- views ---------- */
-function settings(){return `<div class="card two"><label>Valuation method<br><select id="method" style="width:100%">${Object.entries(METHODS).map(([k,n])=>`<option value="${k}" ${k===S.method?'selected':''}>${n}</option>`).join('')}</select></label><label>Keepers per team <input id="keep" type="number" min="1" max="30" value="${S.keepers}" style="width:80px"></label>
+function settings(){return `<div class="card two"><label>Valuation method<br><select id="method" style="width:100%">${Object.entries(METHODS).map(([k,n])=>`<option value="${k}" ${k===S.method?'selected':''}>${n}</option>`).join('')}</select></label><label>Keepers per team <input id="keep" type="number" min="1" max="30" value="${S.keepers}" style="width:80px"></label><label>Most RBs kept <input id="caprb" type="number" min="0" max="30" value="${S.capRB}" style="width:70px"></label><label>Most WR/TE kept (combined) <input id="capwt" type="number" min="0" max="30" value="${S.capWT}" style="width:70px"></label>
 <label>Priority: <b id="nowl">${S.now}% this season, ${100-S.now}% keepers</b><br><input id="now" type="range" min="0" max="100" step="5" value="${S.now}" style="width:100%;padding:0"></label>
 <label><input type="checkbox" id="adpOn" ${S.adpOn?'checked':''}> Check keeper values against ADP (market price)</label>
 <label>ADP weight: <b id="adpl">${S.adpW}% market, ${100-S.adpW}% scores</b><br><input id="adpW" type="range" min="0" max="100" step="5" value="${S.adpW}" style="width:100%;padding:0"></label>
@@ -512,7 +522,7 @@ const how=`<div class="card"><h2>How values work</h2><p>Values, pick values and 
 <p><b>Keeper</b> (under value over replacement) applies an age adjustment (running backs decline soonest; kickers and defenses count for less), then compares running backs, receivers and tight ends with who would still be available after keepers and all draft rounds fill every roster, so good backups have value. Quarterbacks, kickers and defenses are compared with the best non-starter, since backups there matter less.</p>
 <p><b>NFL playoff boost</b> raises a player's value by the boost times his NFL team's playoff chance. At +20%, a player on a certain playoff team gains 20% and one on a 50% team gains 10%. Players with a value of 0 do not change. Lineup points are boosted only on points above replacement. Set it to 0 to turn it off.</p>
 <p><b>Super Bowl boost</b> works the same way using the team's chance to reach the Super Bowl, and adds to the playoff boost. At +25%, a team with a 36% chance adds 9%.</p>
-<p><b>ADP</b> (where players go in drafts) is blended into keeper value only, so a star whose scores dipped, for example after missing games, keeps most of his long-term price. Moving your priority slider toward keepers makes that long-term price count more. <b>Trade value</b> mixes this season and keepers using your priority slider. Players beyond a team's keeper limit count for little to that team, so keeper cut-down trades before the draft also work. <b>Balance with picks</b> adds up to 3 draft picks from whichever side is ahead, choosing the ones that bring your score closest to zero. <b>The verdict</b> uses the change in your best starting lineup, your best keepers and picks, so a 3-for-1 deal does not win just by adding bench players. Empty lineup spots can be filled by the best free agents.</p>
+<p><b>ADP</b> (where players go in drafts) is blended into keeper value only, so a star whose scores dipped, for example after missing games, keeps most of his long-term price. Moving your priority slider toward keepers makes that long-term price count more. <b>Trade value</b> mixes this season and keepers using your priority slider. Players beyond a team's keeper limit count for little to that team, so keeper cut-down trades before the draft also work. <b>Keeper rules:</b> each team keeps its best 11 by keeper value, with at most 4 RBs and 5 WR/TEs combined (WR and TE count as one position; both limits are in Settings). A player who does not fit under a limit has no keeper value to his team. <b>Balance with picks</b> adds up to 3 draft picks from whichever side is ahead, choosing the ones that bring your score closest to zero. <b>The verdict</b> uses the change in your best starting lineup, your best keepers and picks, so a 3-for-1 deal does not win just by adding bench players. Empty lineup spots can be filled by the best free agents.</p>
 <p><b>Trade finder</b> checks each other team's top 20 players for 1-for-1, 2-for-1 and 1-for-2 deals, and the top 12 for 2-for-2. It shows up to 3 deals per team and adds draft picks only if you turn that on.</p>
 <p><b>Picks</b> are worth the player likely to be available at that spot in one combined draft, after all keepers are removed and your rookie list is added. The draft order is the same every round. You can override any pick on the Draft picks tab.</p>
 <p>You can change the verdict wording and cutoffs on the Settings tab.</p>
@@ -584,6 +594,8 @@ document.addEventListener('change',e=>{const t=e.target,d=t.dataset;
  if(d.give){give[+d.give][t.checked?'add':'delete'](t.value)}
  else if(d.team){const i=+d.team;if(i)B=+t.value;else{A=+t.value;S.my=M_id(A);F.move=new Set();F.lock=new Set();stopSearch();save()}give[i]=new Set();picks[i]=[]}
  else if(d.over){if(t.value==='')delete S.over[d.over];else S.over[d.over]=Math.max(0,+t.value)}
+ else if(t.id==='caprb')S.capRB=Math.max(0,Math.round(+t.value)||0);
+ else if(t.id==='capwt')S.capWT=Math.max(0,Math.round(+t.value)||0);
  else if(t.id==='keep'){S.keepers=Math.max(1,Math.round(+t.value)||1);S.kset=true}
  else if(t.id==='method')S.method=t.value;
  else if(t.id==='spots')S.spots=Math.min(32,Math.max(1,Math.round(+t.value)||1));
