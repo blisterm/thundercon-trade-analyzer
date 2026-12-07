@@ -59,7 +59,7 @@ const ALIAS={GBP:'GB',KCC:'KC',NEP:'NE',NOS:'NO',SFO:'SF',TBB:'TB',LVR:'LV',OAK:
 const code=t=>ALIAS[String(t).toUpperCase()]||String(t).toUpperCase();
 const chance=t=>{const c=code(t);return S.odds?.[c]??ODDS[c]??0};
 const sbChance=t=>{const c=code(t);return S.sb?.[c]??SBODDS[c]??0};
-const DEF={done:[],spots:1,lastWeek:0,bands:{hi:60,lo:20},labels:{me:[],them:[]},cut:{mild:500,clear:2000},method:'vor',rounds:9,rookies:[],disc:20,youth:10,chart:{},keepers:11,adpOn:true,adpW:40,injOn:true,injW:{q:[5,0],d:[25,0],o:[40,2],r:[85,5]},now:25,statusW:{c:90,b:50,o:10},useMine:false,boost:20,odds:{},sbBoost:25,sb:{},url:'',data:{},over:{},demo:false};
+const DEF={done:[],spots:1,lastWeek:0,bands:{hi:60,lo:20},labels:{me:[],them:[]},cut:{mild:500,clear:2000},method:'vor',rounds:9,rookies:[],disc:20,youth:10,chart:{},keepers:11,adpOn:true,adpW:40,now:25,statusW:{c:90,b:50,o:10},useMine:false,boost:20,odds:{},sbBoost:25,sb:{},url:'',data:{},over:{},demo:false};
 let S={...DEF};try{S={...DEF,...JSON.parse(localStorage.getItem(KEY)||'{}')}}catch(e){}
 if(!S.kset)S.keepers=11;
 let tab=S.data.rosters?'trade':'data',A=0,B=1,give=[new Set(),new Set()],picks=[[],[]],q=['',''],msg={},posF='ALL',teamF='ALL',locksOpen=false,movesOpen=false;
@@ -276,12 +276,6 @@ function lineup(ids,P,L){const s=ids.map(i=>P[i]).filter(Boolean).sort((a,b)=>b.
  L.pos.forEach((g,k)=>s.forEach(p=>{if(cnt[k]<g.min&&!used.has(p)&&g.names.includes(p.pos))take(p,k)}));
  s.forEach(p=>{if(n>=L.count||used.has(p))return;const k=L.pos.findIndex((g,k)=>g.names.includes(p.pos)&&cnt[k]<g.max);if(k>=0)take(p,k)});
  return{players:[...used],pts:[...used].reduce((t,p)=>t+p.wp,0)}}
-/* injury status from MFL: this-season and keeper haircuts, set in Settings */
-function injury(id){
- const r=S.data.injuries?.[id];if(!S.injOn||!r)return null;
- const t=String(r[0]||'').toLowerCase(),k=/reserve|\bir\b|\bpup\b|\bnfi\b/.test(t)?'r':/doubt/.test(t)?'d':/\bout\b|suspen/.test(t)?'o':/question/.test(t)?'q':null;
- if(!k)return null;const[a,b]=S.injW[k];
- return{now:a/100,keep:b/100,label:String(r[0])+(r[1]?' ('+r[1]+')':'')}}
 function model(method=S.method){
  const d=S.data,L=d.league;if(!L||!d.rosters||!d.players||!d.avg)return null;
  const owned=new Set(Object.values(d.rosters).flat()),P={},now=Date.now()/1000;
@@ -330,7 +324,7 @@ function model(method=S.method){
  if(S.adpOn&&d.adp){
   const byAdp=all.filter(p=>d.adp[p.id]!=null).sort((a,b)=>d.adp[a.id]-d.adp[b.id]),futs=all.map(p=>p.fut).sort((a,b)=>b-a),a=S.adpW/100;
   if(byAdp.length>=24)byAdp.forEach((p,i)=>{const target=futs[Math.min(i,futs.length-1)];p.fut=(1-a)*p.fut+a*target;p.note=(p.note?p.note+', ':'')+'ADP '+(+d.adp[p.id]).toFixed(1)})}
- all.forEach(p=>{p.odds=chance(p.team);p.sbo=sbChance(p.team);const extra=S.boost/100*p.odds/100+S.sbBoost/100*p.sbo/100;p.wp=p.ppg+p.rvor*extra;p.vor*=1+extra;p.fut*=1+extra;const ij=injury(p.id);if(ij){p.vor*=1-ij.now;p.fut*=1-ij.keep;p.wp*=1-ij.now;p.note=(p.note?p.note+', ':'')+ij.label}p.val=w*p.vor+(1-w)*p.fut});
+ all.forEach(p=>{p.odds=chance(p.team);p.sbo=sbChance(p.team);const extra=S.boost/100*p.odds/100+S.sbBoost/100*p.sbo/100;p.wp=p.ppg+p.rvor*extra;p.vor*=1+extra;p.fut*=1+extra;p.val=w*p.vor+(1-w)*p.fut});
  /* rookies are valued against the same bars as veterans, but are not free agents and cannot be kept before the draft */
  const rookies=S.rookies.filter(x=>repl[x.pos]!=null).map(x=>{
   const ppg=x.ppg*(1-S.disc/100),kick=/^(PK|PN|Def)$/.test(x.pos),adj=kick?repl[x.pos]+(ppg-repl[x.pos])*.5:ppg*ageMult(x.pos,22)*(1+S.youth/100);
@@ -434,9 +428,6 @@ function settings(){return `<div class="card two"><label>Valuation method<br><se
 <label><input type="checkbox" id="useMine" ${S.useMine?'checked':''}> Set my own priority from my team's status too</label>
 <div class="mute">Your partner's priority always follows their standings status while games remain. Before the season starts, and after it ends, everyone uses your slider.</div>
 <label>Priority by status (this season %): Contending <input type="number" min="0" max="100" step="5" id="sw_c" value="${S.statusW.c}" style="width:64px"> On the bubble <input type="number" min="0" max="100" step="5" id="sw_b" value="${S.statusW.b}" style="width:64px"> Out of the race <input type="number" min="0" max="100" step="5" id="sw_o" value="${S.statusW.o}" style="width:64px"></label>
-<label><input type="checkbox" id="injOn" ${S.injOn?'checked':''}> Lower values for injured players (from MFL's injury report)</label>
-<div class="mute">Percent taken off a player's value. The first number is this season, the second is keeper value.</div>
-<div>${[['q','Questionable'],['d','Doubtful'],['o','Out'],['r','Injured reserve']].map(([k,n])=>`<label class="chip">${n} <input type="number" min="0" max="100" step="5" id="inj_${k}0" value="${S.injW[k][0]}" style="width:60px"> <input type="number" min="0" max="100" step="5" id="inj_${k}1" value="${S.injW[k][1]}" style="width:60px"></label>`).join('')}</div>
 <label><input type="checkbox" id="adpOn" ${S.adpOn?'checked':''}> Check keeper values against ADP (market price)</label>
 <label>ADP weight: <b id="adpl">${S.adpW}% market, ${100-S.adpW}% scores</b><br><input id="adpW" type="range" min="0" max="100" step="5" value="${S.adpW}" style="width:100%;padding:0"></label>
 <label>NFL playoff boost: <b id="bl">up to +${S.boost}%</b><br><input id="boost" type="range" min="0" max="50" step="5" value="${S.boost}" style="width:100%;padding:0"></label>
@@ -488,7 +479,7 @@ const how=`<div class="card"><h2>How values work</h2><p>Values, pick values and 
 <p><b>Keeper</b> (under value over replacement) applies an age adjustment (running backs decline soonest; kickers and defenses count for less), then compares running backs, receivers and tight ends with who would still be available after keepers and all draft rounds fill every roster, so good backups have value. Quarterbacks, kickers and defenses are compared with the best non-starter, since backups there matter less.</p>
 <p><b>NFL playoff boost</b> raises a player's value by the boost times his NFL team's playoff chance. At +20%, a player on a certain playoff team gains 20% and one on a 50% team gains 10%. Players with a value of 0 do not change. Lineup points are boosted only on points above replacement. Set it to 0 to turn it off.</p>
 <p><b>Super Bowl boost</b> works the same way using the team's chance to reach the Super Bowl, and adds to the playoff boost. At +25%, a team with a 36% chance adds 9%.</p>
-<p><b>ADP</b> (where players go in drafts) is blended into keeper value only, so an injured star whose scores dipped keeps most of his long-term price: an out-of-the-race team pays for that, while a contender discounts him for missed games. <b>Trade value</b> mixes the two using your priority slider. <b>Each team is scored with its own priority:</b> yours is the slider, and your partner's follows their standings status (a contender leans on this season, an out-of-the-race team leans on keepers and picks), which is why contender-for-seller deals show up as good for both sides. Players beyond a team's keeper limit count for little to that team, so keeper cut-down trades before the draft also work. <b>The verdict</b> uses the change in your best starting lineup, your best keepers and picks, so a 3-for-1 deal does not win just by adding bench players. Empty lineup spots can be filled by the best free agents.</p>
+<p><b>ADP</b> (where players go in drafts) is blended into keeper value only, so a star whose scores dipped, for example after missing games, keeps most of his long-term price. An out-of-the-race team pays for that, while a contender leans on his recent scoring. <b>Trade value</b> mixes the two using your priority slider. <b>Each team is scored with its own priority:</b> yours is the slider, and your partner's follows their standings status (a contender leans on this season, an out-of-the-race team leans on keepers and picks), which is why contender-for-seller deals show up as good for both sides. Players beyond a team's keeper limit count for little to that team, so keeper cut-down trades before the draft also work. <b>The verdict</b> uses the change in your best starting lineup, your best keepers and picks, so a 3-for-1 deal does not win just by adding bench players. Empty lineup spots can be filled by the best free agents.</p>
 <p><b>Trade finder</b> checks each other team's top 20 players for 1-for-1, 2-for-1 and 1-for-2 deals, and the top 12 for 2-for-2. It shows up to 3 deals per team and adds draft picks only if you turn that on.</p>
 <p><b>Picks</b> are worth the player likely to be available at that spot in one combined draft, after all keepers are removed and your rookie list is added. The draft order is the same every round. You can override any pick on the Draft picks tab.</p>
 <p>You can change the verdict wording and cutoffs on the Settings tab.</p>
@@ -570,10 +561,8 @@ document.addEventListener('change',e=>{const t=e.target,d=t.dataset;
  else if(d.chart){const c={...S.chart[S.method]};if(t.value==='')delete c[d.chart];else c[d.chart]=Math.max(0,+t.value)/SCALE;S.chart={...S.chart,[S.method]:c}}
  else if(t.id==='now')S.now=+t.value;
  else if(t.id==='useMine')S.useMine=t.checked;
- else if(t.id==='injOn')S.injOn=t.checked;
  else if(t.id==='adpOn')S.adpOn=t.checked;
  else if(t.id==='adpW')S.adpW=+t.value;
- else if(/^inj_[qdor][01]$/.test(t.id)){const k=t.id[4],i=+t.id[5],v=Math.min(100,Math.max(0,+t.value||0));S.injW={...S.injW,[k]:S.injW[k].map((x,j)=>j===i?v:x)}}
  else if(/^sw_[cbo]$/.test(t.id))S.statusW={...S.statusW,[t.id[3]]:Math.min(100,Math.max(0,+t.value||0))};
  else if(t.id==='boost')S.boost=+t.value;
  else if(t.id==='sbBoost')S.sbBoost=+t.value;
