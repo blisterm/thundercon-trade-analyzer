@@ -205,6 +205,20 @@ function contention(){
 const pc=p=>p>0&&p<.005?'<1%':p<1&&p>.995?'>99%':Math.round(p*100)+'%';
 const badge=x=>`<span class="${x.status==='Contending'?'up':x.status==='Out of the race'?'dn':''}"><b>${x.status}</b> (${pc(x.p)})</span>`;
 function standingsLine(id){const x=contention()?.rows.find(r=>r.t.id===id);return x?`<div>${badge(x)} <span class="mute">${x.r[0]}-${x.r[1]}${x.r[2]?'-'+x.r[2]:''}, ${x.back} GB</span></div>`:''}
+/* who owns each future draft pick, from MFL's future-picks list */
+const picksYear=()=>Object.keys(S.data.picks||{}).sort()[0]||'';
+function picksOwnedView(){
+ const M=model(),yr=picksYear(),own=S.data.picks?.[yr],L=S.data.league;
+ if(!own||!L)return `<div class="card"><h2>Current draft picks for ${esc(yr||'next year')}</h2><p class="mute">No pick ownership data yet. It loads with the daily update.</p></div>`;
+ const name=id=>esc(L.teams.find(t=>t.id===id)?.name||id),mid=r=>M?M.pick(r,'mid'):0;
+ const tradedAway={};for(const owner in own)for(const[r,orig]of own[owner])if(orig!==owner)(tradedAway[orig]=tradedAway[orig]||[]).push([r,owner]);
+ const cards=L.teams.map(t=>{const mine=(own[t.id]||[]).slice().sort((a,b)=>a[0]-b[0]||a[1].localeCompare(b[1])),away=(tradedAway[t.id]||[]).sort((a,b)=>a[0]-b[0]),
+  total=mine.reduce((a,[r])=>a+mid(r),0),own1=mine.filter(p=>p[1]===t.id).length;
+  return `<div class="card"><h3>${name(t.id)} <span class="mute">${mine.length} picks · worth ${vf(total)}</span></h3>
+<div>${mine.map(([r,o])=>`<span class="chip">Round ${r}${o!==t.id?` · from ${name(o)}`:''}</span>`).join(' ')||'<span class="mute">No picks</span>'}</div>
+${away.length?`<p class="mute">Traded away: ${away.map(([r,o])=>`Round ${r} to ${name(o)}`).join(', ')}</p>`:''}</div>`}).join('');
+ const moved=Object.values(tradedAway).reduce((a,l)=>a+l.length,0);
+ return `<div class="card"><h2>Current draft picks for ${esc(yr)}</h2><p class="mute">${moved} of ${L.teams.length*S.rounds} picks have changed hands. "From" shows the team a pick originally belonged to. Pick values use a mid-round slot and are not scaled by your priority.</p></div>${cards}`}
 function standingsView(){
  const c=contention();
  const set=`<div class="card"><h2>Contention settings</h2><div class="two"><label>Teams that reach your title playoffs<br><input id="spots" type="number" min="1" max="32" value="${S.spots}" style="width:90px"></label>
@@ -253,7 +267,7 @@ function demo(){stopSearch();restored=false;
  spec.forEach(([p,c,top])=>{for(let i=0;i<c;i++){const id='d'+n++;const v=Math.max(2,top*(1-.75*i/c)+((i*7)%5-2)*.4);d.players[id]=[`Sample ${p} ${i+1}`,p,'FA',Date.UTC(2026-22-(i*5)%11,3,1)/1000];d.avg[id]=+v.toFixed(1);d.ytd[id]=+(v*(12-(i%9==4?6:0))).toFixed(1);d.rosters['t'+((Math.floor(i/10)%2?9-i%10:i%10)+(p==='WR'?3:p==='TE'?7:0))%10].push(id)}});
  spec.forEach(([p,c,top])=>{for(let i=0;i<10;i++){const id='f'+n++;d.players[id]=[`Sample free ${p} ${i+1}`,p,'FA',0];d.avg[id]=+Math.max(.5,top*(/PK|Def/.test(p)?.75:.4)-i*(/PK|Def/.test(p)?.3:.5)).toFixed(1);d.ytd[id]=+(d.avg[id]*12).toFixed(1)}});
  Object.values(d.players).forEach((x,i)=>x[2]=Object.keys(ODDS)[(i*7)%32]);
- d.standings={};teams.forEach((t,i)=>{const w=[10,9,8,8,7,6,5,4,2,1][i];d.standings[t.id]=[w,12-w,0,1500-i*20]});d.league.lastWeek=14;
+ d.standings={};teams.forEach((t,i)=>{const w=[10,9,8,8,7,6,5,4,2,1][i];d.standings[t.id]=[w,12-w,0,1500-i*20]});d.league.lastWeek=14;{const y=String(new Date().getFullYear()+1);d.picks={[y]:{}};teams.forEach(t=>d.picks[y][t.id]=[...Array(9)].map((_,r)=>[r+1,t.id]));const mv=(r,a,b)=>{const i=d.picks[y][teams[a].id].findIndex(p=>p[0]===r&&p[1]===teams[a].id);const p=d.picks[y][teams[a].id].splice(i,1)[0];d.picks[y][teams[b].id].push(p)};mv(1,0,3);mv(2,5,0);mv(4,1,0);mv(3,9,2)}
  S.data=d;S.demo=true;S.over={};A=0;B=1;give=[new Set(),new Set()];picks=[[],[]];tab='trade';save();render()}
 
 /* ---------- valuation ---------- */
@@ -339,6 +353,26 @@ function evaluate(M,teams=[A,B],give_=give,picks_=picks){
   const tot=k=>k.reduce((a,p)=>a+p.fut,0),dk=tot(k1)-tot(k0);
   const dp=picks[o].reduce((a,p)=>a+M.pick(p.r,p.s),0)-picks[i].reduce((a,p)=>a+M.pick(p.r,p.s),0);
   return{team:t[i],dl,dk,dp,k0,k1,got:sum(give[o],picks[o]),sent:sum(give[i],picks[i]),w,score:w*dl+(1-w)*(dk+dp),size:after.length-before.length}})}
+/* add draft picks from whichever side is ahead until the trade is as close to even as picks allow (at most 3 picks) */
+let balNote=null;
+const tradeKey=()=>JSON.stringify([A,B,[...give[0]],[...give[1]],picks]);
+function balancePicks(){
+ const M=model();if(!M)return;
+ const ev=evaluate(M),s=ev[0].score,w=S.now/100,k=1-w,mine=M.L.teams[A].name,theirs=M.L.teams[B].name;
+ let text;
+ if(k<.01)text='Picks have no value at a 100% this-season priority. Lower the priority slider to balance with picks.';
+ else{
+  const side=s>0?0:1,from=side?theirs:mine,to=side?mine:theirs,gap=Math.abs(s),
+   pool=[];for(let r=1;r<=S.rounds;r++)for(const sl of['early','mid','late'])if(!picks[side].some(p=>p.r===r&&p.s===sl))pool.push({r,s:sl,v:k*M.pick(r,sl)});
+  let best={err:gap,set:[]};
+  const tryset=set=>{const err=Math.abs(gap-set.reduce((a,p)=>a+p.v,0))+set.length*1e-4;if(err<best.err-1e-9)best={err,set}};
+  for(let i=0;i<pool.length;i++){tryset([pool[i]]);for(let j=i+1;j<pool.length;j++){tryset([pool[i],pool[j]]);for(let l=j+1;l<pool.length;l++)tryset([pool[i],pool[j],pool[l]])}}
+  if(!best.set.length)text=gap*SCALE<1?'This trade is already even.':'No draft picks would make this trade closer to even.';
+  else{
+   best.set.forEach(p=>picks[side].push({r:p.r,s:p.s}));
+   const after=evaluate(M)[0].score;
+   text=`${from} adds ${best.set.map(p=>`Round ${p.r} ${p.s}`).join(', ')} to balance the trade. Your score went from ${s>0?'+':''}${vf(s)} to ${after>0?'+':''}${vf(after)}.`}}
+ balNote={key:tradeKey(),text}}
 const VERDICTS=['Clear win','Helps','About even','Hurts','Clear loss'];
 const mild=()=>S.cut.mild/SCALE,clear=()=>S.cut.clear/SCALE;
 const tier=s=>s>=clear()?0:s>=mild()?1:s>-mild()?2:s>-clear()?3:4;
@@ -466,7 +500,7 @@ const how=`<div class="card"><h2>How values work</h2><p>Values, pick values and 
 <p><b>Keeper</b> (under value over replacement) applies an age adjustment (running backs decline soonest; kickers and defenses count for less), then compares running backs, receivers and tight ends with who would still be available after keepers and all draft rounds fill every roster, so good backups have value. Quarterbacks, kickers and defenses are compared with the best non-starter, since backups there matter less.</p>
 <p><b>NFL playoff boost</b> raises a player's value by the boost times his NFL team's playoff chance. At +20%, a player on a certain playoff team gains 20% and one on a 50% team gains 10%. Players with a value of 0 do not change. Lineup points are boosted only on points above replacement. Set it to 0 to turn it off.</p>
 <p><b>Super Bowl boost</b> works the same way using the team's chance to reach the Super Bowl, and adds to the playoff boost. At +25%, a team with a 36% chance adds 9%.</p>
-<p><b>ADP</b> (where players go in drafts) is blended into keeper value only, so a star whose scores dipped, for example after missing games, keeps most of his long-term price. Moving your priority slider toward keepers makes that long-term price count more. <b>Trade value</b> mixes this season and keepers using your priority slider. Players beyond a team's keeper limit count for little to that team, so keeper cut-down trades before the draft also work. <b>The verdict</b> uses the change in your best starting lineup, your best keepers and picks, so a 3-for-1 deal does not win just by adding bench players. Empty lineup spots can be filled by the best free agents.</p>
+<p><b>ADP</b> (where players go in drafts) is blended into keeper value only, so a star whose scores dipped, for example after missing games, keeps most of his long-term price. Moving your priority slider toward keepers makes that long-term price count more. <b>Trade value</b> mixes this season and keepers using your priority slider. Players beyond a team's keeper limit count for little to that team, so keeper cut-down trades before the draft also work. <b>Balance with picks</b> adds up to 3 draft picks from whichever side is ahead, choosing the ones that bring your score closest to zero. <b>The verdict</b> uses the change in your best starting lineup, your best keepers and picks, so a 3-for-1 deal does not win just by adding bench players. Empty lineup spots can be filled by the best free agents.</p>
 <p><b>Trade finder</b> checks each other team's top 20 players for 1-for-1, 2-for-1 and 1-for-2 deals, and the top 12 for 2-for-2. It shows up to 3 deals per team and adds draft picks only if you turn that on.</p>
 <p><b>Picks</b> are worth the player likely to be available at that spot in one combined draft, after all keepers are removed and your rookie list is added. The draft order is the same every round. You can override any pick on the Draft picks tab.</p>
 <p>You can change the verdict wording and cutoffs on the Settings tab.</p>
@@ -476,7 +510,7 @@ let restored=false;
 function render(){
  const M=model();
  if(M&&!restored){restored=true;const i=M.L.teams.findIndex(t=>t.id===S.my);if(i>=0){A=i;if(B===A)B=A?0:1}}
- $('#nav').innerHTML=[['data','League data'],['trade','Analyze trade'],['find','Trade finder'],['values','Player values'],['standings','Standings'],['draft','Draft picks'],['season','2027 switch'],['settings','Settings'],['odds','NFL odds'],['how','How it works']].map(([k,n])=>`<button data-tab="${k}" aria-selected="${tab===k}">${n}</button>`).join('');
+ $('#nav').innerHTML=[['data','League data'],['trade','Analyze trade'],['find','Trade finder'],['values','Player values'],['standings','Standings'],['draft','Draft picks'],...(S.data.picks&&picksYear()?[['picks',`${picksYear()} picks owned`]]:[]),['season','2027 switch'],['settings','Settings'],['odds','NFL odds'],['how','How it works']].map(([k,n])=>`<button data-tab="${k}" aria-selected="${tab===k}">${n}</button>`).join('');
  let h='';
  if(auto&&!S.demo){const old=(Date.now()-auto)/864e5>2;h+=`<div class="card ${old?'dn':'mute'}">MFL data updated automatically on ${esc(auto.toLocaleString())}.${S.data.scoresFrom?' No games yet this season, so scores are from '+esc(S.data.scoresFrom)+'.':''}${old?' This is more than two days old. Check the Actions tab on GitHub.':''}</div>`}
  if(S.demo)h+='<div class="card"><b>Sample data:</b> these teams and players are made up.</div>';
@@ -485,6 +519,7 @@ function render(){
  if(tab==='data')h+=dataView();else if(tab==='how')h+=how;
  else if(tab==='odds')h+=oddsView();
  else if(tab==='draft')h+=draftView();
+ else if(tab==='picks')h+=picksOwnedView();
  else if(tab==='standings')h+=standingsView();
  else if(tab==='season')h+=seasonView();
  else if(tab==='settings')h+=settingsView();
@@ -492,7 +527,7 @@ function render(){
  else{if(!M.L.teams[A])A=0;if(!M.L.teams[B]||A===B)B=A?0:1;
   h+=`<div class="mute" style="margin-top:10px">${esc(M.L.name)}</div>`+settings();
   const picked=give[0].size||give[1].size||picks[0].length||picks[1].length;
-  h+=tab==='trade'?`<div class="card"><b>${nflWeek()}</b></div><p><button id="cleartrade" class="navy" ${picked?'':'disabled style="opacity:.5;cursor:default"'}>Clear current trade</button></p><div class="two">${side(M,0)}${side(M,1)}</div>${result(M)}${give[0].size||give[1].size||picks[0].length||picks[1].length?compare():''}`:tab==='find'?finderView(M):valuesView(M)}
+  h+=tab==='trade'?`<div class="card"><b>${nflWeek()}</b></div><p><button id="cleartrade" class="navy" ${picked?'':'disabled style="opacity:.5;cursor:default"'}>Clear current trade</button> <button id="balpicks" class="navy" ${picked?'':'disabled style="opacity:.5;cursor:default"'}>Balance with picks</button></p>${balNote&&balNote.key===tradeKey()?`<p class="mute">${esc(balNote.text)}</p>`:''}<div class="two">${side(M,0)}${side(M,1)}</div>${result(M)}${give[0].size||give[1].size||picks[0].length||picks[1].length?compare():''}`:tab==='find'?finderView(M):valuesView(M)}
  const sc=[...document.querySelectorAll('.list')].map(e=>e.scrollTop),y=scrollY;
  $('#view').innerHTML=h;document.querySelectorAll('.list').forEach((e,i)=>e.scrollTop=sc[i]||0);scrollTo(0,y)}
 document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;const d=t.dataset;
@@ -506,6 +541,7 @@ document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)r
  else if(t.id==='clearrookies'){S.rookies=[];rookieDraft=null;rookieMsg='';save()}
  else if(t.id==='resetchart'){S.chart={...S.chart,[S.method]:{}};save()}
  else if(t.id==='resetverdicts'){S.labels={me:[],them:[]};S.cut={mild:500,clear:2000};cutMsg='';save()}
+ else if(t.id==='balpicks')balancePicks();
  else if(t.id==='cleartrade'){give=[new Set(),new Set()];picks=[[],[]]}
  else if(t.id==='resetsteps'){S.done=[];save()}
  else if(t.id==='readodds'){draft=$('#oddstext').value;const x=readOdds(draft,col);pending=Object.keys(x).length?x:null;oddsMsg=pending?'':'No team percentages found in that position. Copy text that shows team names next to percentages (not +150 style betting odds).'}

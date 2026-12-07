@@ -97,6 +97,20 @@ def previous_season(league, year):
     return None
 
 
+def future_picks(body):
+    """Who owns each future draft pick right now: {year: {owner: [[round, original owner], ...]}}."""
+    owned = {}
+    for franchise in many((body.get("futureDraftPicks") or {}).get("franchise")):
+        for pick in many(franchise.get("futureDraftPick")):
+            try:
+                pick_year, pick_round = str(int(pick["year"])), int(pick["round"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            original = str(pick.get("originalPickFor") or franchise["id"])
+            owned.setdefault(pick_year, {}).setdefault(franchise["id"], []).append([pick_round, original])
+    return owned
+
+
 def build(get, year, today=None):
     today = today or datetime.now(timezone.utc).date()
     league = get(year, TYPE="league")["league"]
@@ -141,6 +155,11 @@ def build(get, year, today=None):
             data["standings"] = standings(get(year, TYPE="leagueStandings"))
         except (MFLError, KeyError, ValueError) as err:
             print(f"Warning: standings skipped ({err})")
+    try:  # optional: who owns each future draft pick
+        data["picks"] = future_picks(get(year, TYPE="futureDraftPicks"))
+        print(f"Saved future draft picks for {', '.join(sorted(data['picks'])) or 'no years'}.")
+    except (MFLError, KeyError, ValueError, AttributeError) as err:
+        print(f"Warning: future draft picks skipped ({err})")
     try:  # optional: market price (average draft position) from MFL's ADP report
         adp = {}
         report = get(year, TYPE="adp", PERIOD="ALL", FCOUNT=12, IS_PPR=2, IS_KEEPER="K", IS_MOCK=1, CUTOFF=5, ROOKIES=0, INJURED=1)
