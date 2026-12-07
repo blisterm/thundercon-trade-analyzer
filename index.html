@@ -59,7 +59,7 @@ const ALIAS={GBP:'GB',KCC:'KC',NEP:'NE',NOS:'NO',SFO:'SF',TBB:'TB',LVR:'LV',OAK:
 const code=t=>ALIAS[String(t).toUpperCase()]||String(t).toUpperCase();
 const chance=t=>{const c=code(t);return S.odds?.[c]??ODDS[c]??0};
 const sbChance=t=>{const c=code(t);return S.sb?.[c]??SBODDS[c]??0};
-const DEF={done:[],spots:1,lastWeek:0,bands:{hi:60,lo:20},labels:{me:[],them:[]},cut:{mild:500,clear:2000},method:'vor',rounds:9,rookies:[],disc:20,youth:10,chart:{},keepers:11,adpOn:true,adpW:40,now:25,statusW:{c:90,b:50,o:10},useMine:false,boost:20,odds:{},sbBoost:25,sb:{},url:'',data:{},over:{},demo:false};
+const DEF={done:[],spots:1,lastWeek:0,bands:{hi:60,lo:20},labels:{me:[],them:[]},cut:{mild:500,clear:2000},method:'vor',rounds:9,rookies:[],disc:20,youth:10,chart:{},keepers:11,adpOn:true,adpW:40,now:25,statusW:{c:90,b:50,o:10},boost:20,odds:{},sbBoost:25,sb:{},url:'',data:{},over:{},demo:false};
 let S={...DEF};try{S={...DEF,...JSON.parse(localStorage.getItem(KEY)||'{}')}}catch(e){}
 if(!S.kset)S.keepers=11;
 let tab=S.data.rosters?'trade':'data',A=0,B=1,give=[new Set(),new Set()],picks=[[],[]],q=['',''],msg={},posF='ALL',teamF='ALL',locksOpen=false,movesOpen=false;
@@ -211,7 +211,7 @@ function statusOf(id){
  return stMemo.get(S.data).c?.rows.find(r=>r.t.id===id)?.status}
 const SW=s=>s==='Contending'?S.statusW.c:s==='On the bubble'?S.statusW.b:S.statusW.o;
 function teamW(id,mine){
- if(mine&&!S.useMine)return S.now/100;
+ if(mine)return S.now/100;
  const s=weeksLeft()>0?statusOf(id):null;
  return s?SW(s)/100:S.now/100}
 function standingsLine(id){const x=contention()?.rows.find(r=>r.t.id===id);return x?`<div>${badge(x)} <span class="mute">${x.r[0]}-${x.r[1]}${x.r[2]?'-'+x.r[2]:''}, ${x.back} GB</span></div>`:''}
@@ -425,8 +425,7 @@ ${found&&!found.busy?(found.list.length?`<p class="mute">Showing the best ${foun
 /* ---------- views ---------- */
 function settings(){return `<div class="card two"><label>Valuation method<br><select id="method" style="width:100%">${Object.entries(METHODS).map(([k,n])=>`<option value="${k}" ${k===S.method?'selected':''}>${n}</option>`).join('')}</select></label><label>Keepers per team <input id="keep" type="number" min="1" max="30" value="${S.keepers}" style="width:80px"></label>
 <label>Priority: <b id="nowl">${S.now}% this season, ${100-S.now}% keepers</b><br><input id="now" type="range" min="0" max="100" step="5" value="${S.now}" style="width:100%;padding:0"></label>
-<label><input type="checkbox" id="useMine" ${S.useMine?'checked':''}> Set my own priority from my team's status too</label>
-<div class="mute">Your partner's priority always follows their standings status while games remain. Before the season starts, and after it ends, everyone uses your slider.</div>
+<div class="mute">Your own priority is always the slider. Your partner's follows their standings status while games remain. Before the season starts, and after it ends, they use your slider too.</div>
 <label>Priority by status (this season %): Contending <input type="number" min="0" max="100" step="5" id="sw_c" value="${S.statusW.c}" style="width:64px"> On the bubble <input type="number" min="0" max="100" step="5" id="sw_b" value="${S.statusW.b}" style="width:64px"> Out of the race <input type="number" min="0" max="100" step="5" id="sw_o" value="${S.statusW.o}" style="width:64px"></label>
 <label><input type="checkbox" id="adpOn" ${S.adpOn?'checked':''}> Check keeper values against ADP (market price)</label>
 <label>ADP weight: <b id="adpl">${S.adpW}% market, ${100-S.adpW}% scores</b><br><input id="adpW" type="range" min="0" max="100" step="5" value="${S.adpW}" style="width:100%;padding:0"></label>
@@ -560,7 +559,6 @@ document.addEventListener('change',e=>{const t=e.target,d=t.dataset;
  else if(t.id==='rounds'){S.rounds=Math.min(30,Math.max(1,Math.round(+t.value)||9));picks=picks.map(l=>l.filter(p=>p.r<=S.rounds))}
  else if(d.chart){const c={...S.chart[S.method]};if(t.value==='')delete c[d.chart];else c[d.chart]=Math.max(0,+t.value)/SCALE;S.chart={...S.chart,[S.method]:c}}
  else if(t.id==='now')S.now=+t.value;
- else if(t.id==='useMine')S.useMine=t.checked;
  else if(t.id==='adpOn')S.adpOn=t.checked;
  else if(t.id==='adpW')S.adpW=+t.value;
  else if(/^sw_[cbo]$/.test(t.id))S.statusW={...S.statusW,[t.id[3]]:Math.min(100,Math.max(0,+t.value||0))};
