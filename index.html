@@ -60,7 +60,7 @@ const ALIAS={GBP:'GB',KCC:'KC',NEP:'NE',NOS:'NO',SFO:'SF',TBB:'TB',LVR:'LV',OAK:
 const code=t=>ALIAS[String(t).toUpperCase()]||String(t).toUpperCase();
 const chance=t=>{const c=code(t);return S.odds?.[c]??ODDS[c]??0};
 const sbChance=t=>{const c=code(t);return S.sb?.[c]??SBODDS[c]??0};
-const DEF={done:[],spots:1,lastWeek:0,bands:{hi:60,lo:20},labels:{me:[],them:[]},cut:{mild:500,clear:2000},method:'vor',rounds:9,rookies:[],disc:20,youth:10,chart:{},keepers:11,capRB:4,capWT:5,adpOn:true,adpW:40,now:25,boost:20,odds:{},sbBoost:25,sb:{},url:'',data:{},over:{},demo:false};
+const DEF={done:[],spots:1,lastWeek:0,bands:{hi:60,lo:20},labels:{me:[],them:[]},cut:{mild:500,clear:2000},method:'vor',rounds:9,rookies:[],disc:20,youth:10,chart:{},keepers:11,capRB:4,capWT:5,myKeep:{},adpOn:true,adpW:40,now:25,boost:20,odds:{},sbBoost:25,sb:{},url:'',data:{},over:{},demo:false};
 let S={...DEF};try{S={...DEF,...JSON.parse(localStorage.getItem(KEY)||'{}')}}catch(e){}
 if(!S.kset)S.keepers=11;
 let tab=S.data.rosters?'trade':'data',A=0,B=1,give=[new Set(),new Set()],picks=[[],[]],q=['',''],msg={},posF='ALL',teamF='ALL',locksOpen=false,movesOpen=false;
@@ -220,9 +220,13 @@ const pickLabel=p=>p.o?`Round ${p.r} (${tname(p.o)}'s)`:`Round ${p.r} ${p.s}`;
 function teamView(){
  const d=S.data,L=d.league;if(!L||!d.rosters||!d.players)return '';
  const id=L.teams.some(t=>t.id===S.myTeam)?S.myTeam:L.teams.some(t=>t.id===S.my)?S.my:'',now=Date.now()/1000;
- const rows=id?(d.rosters[id]||[]).map(x=>{const[name,pos,team,bd]=d.players[x]||[x,'?','',0];return{name,pos,team,age:bd?Math.floor((now-bd)/31557600):null}}).sort((a,b)=>posRank(a.pos)-posRank(b.pos)||a.name.localeCompare(b.name)):[];
+ const rows=id?(d.rosters[id]||[]).map(x=>{const[name,pos,team,bd]=d.players[x]||[x,'?','',0];return{id:x,name,pos,team,age:bd?Math.floor((now-bd)/31557600):null}}).sort((a,b)=>posRank(a.pos)-posRank(b.pos)||a.name.localeCompare(b.name)):[];
  return `<div class="card"><h2>Team roster</h2><label>Select your team<br><select id="teamsel" style="width:100%"><option value="">Choose a team…</option>${L.teams.map(t=>`<option value="${esc(t.id)}" ${t.id===id?'selected':''}>${esc(t.name)}</option>`).join('')}</select></label></div>
-${id?`<div class="card"><h2>${esc(tname(id))} <span class="mute">${rows.length} players</span></h2><div class="scroll"><table><tr><th>Player</th><th>NFL team</th><th>Age</th></tr>${rows.map(p=>`<tr><td>${esc(p.name)} <span class="mute">${esc(p.pos)}</span></td><td>${esc(p.team||'FA')}</td><td>${p.age||'—'}</td></tr>`).join('')}</table></div></div>`:''}`}
+${id?(()=>{const kept=new Set(S.myKeep[id]||[]),grp=p=>p==='RB'?'rb':p==='WR'||p==='TE'?'wt':'',n={all:0,rb:0,wt:0};rows.forEach(p=>{if(kept.has(p.id)){n.all++;if(grp(p.pos))n[grp(p.pos)]++}});
+ const full=p=>n.all>=S.keepers||(grp(p.pos)==='rb'&&n.rb>=S.capRB)||(grp(p.pos)==='wt'&&n.wt>=S.capWT);
+ return `<div class="card"><h2>${esc(tname(id))} <span class="mute">${rows.length} players</span></h2>
+<p><b>Keepers: ${n.all} of ${S.keepers}</b> <span class="mute">· RBs ${n.rb} of ${S.capRB} · WR/TEs ${n.wt} of ${S.capWT}</span></p>
+<div class="scroll"><table><tr><th>Player</th><th>NFL team</th><th>Age</th><th>Keeper</th></tr>${rows.map(p=>{const on=kept.has(p.id);return `<tr><td>${esc(p.name)} <span class="mute">${esc(p.pos)}</span></td><td>${esc(p.team||'FA')}</td><td>${p.age||'—'}</td><td><input type="checkbox" data-keep="${esc(p.id)}" aria-label="Keep ${esc(p.name)}" ${on?'checked':''} ${!on&&full(p)?'disabled':''}></td></tr>`}).join('')}</table></div></div>`})():''}`}
 function picksOwnedView(){
  const M=model(),yr=picksYear(),own=S.data.picks?.[yr],L=S.data.league;
  if(!own||!L)return `<div class="card"><h2>Current draft picks for ${esc(yr||'next year')}</h2><p class="mute">No pick ownership data yet. It loads with the daily update.</p></div>`;
@@ -609,6 +613,8 @@ document.addEventListener('change',e=>{const t=e.target,d=t.dataset;
  else if(t.id==='keep'){S.keepers=Math.max(1,Math.round(+t.value)||1);S.kset=true}
  else if(t.id==='method')S.method=t.value;
  else if(t.id==='teamsel')S.myTeam=t.value;
+ else if(d.keep!=null){const id=S.myTeam||S.my,cur=new Set(S.myKeep[id]||[]);if(t.checked){const rows=(S.data.rosters[id]||[]).map(x=>({id:x,pos:S.data.players[x]?.[1]})),cnt=f=>rows.filter(r=>cur.has(r.id)&&f(r.pos)).length,pos=S.data.players[d.keep]?.[1];
+  if(cur.size<S.keepers&&!(pos==='RB'&&cnt(p=>p==='RB')>=S.capRB)&&!((pos==='WR'||pos==='TE')&&cnt(p=>p==='WR'||p==='TE')>=S.capWT))cur.add(d.keep)}else cur.delete(d.keep);S.myKeep={...S.myKeep,[id]:[...cur]}}
  else if(t.id==='spots')S.spots=Math.min(32,Math.max(1,Math.round(+t.value)||1));
  else if(t.id==='lastweek')S.lastWeek=Math.min(18,Math.max(1,Math.round(+t.value)||14));
  else if(t.id==='bandhi')S.bands={...S.bands,hi:Math.min(100,Math.max(S.bands.lo+1,+t.value||60))};
