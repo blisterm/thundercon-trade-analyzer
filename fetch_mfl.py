@@ -160,18 +160,6 @@ def build(get, year, today=None):
         print(f"Saved future draft picks for {', '.join(sorted(data['picks'])) or 'no years'}.")
     except (MFLError, KeyError, ValueError, AttributeError) as err:
         print(f"Warning: future draft picks skipped ({err})")
-    try:  # optional: market price (average draft position) from MFL's ADP report
-        adp = {}
-        report = get(year, TYPE="adp", PERIOD="ALL", FCOUNT=12, IS_PPR=2, IS_KEEPER="K", IS_MOCK=1, CUTOFF=5, ROOKIES=0, INJURED=1)
-        for row in many((report.get("adp") or {}).get("player")):
-            try:
-                adp[row["id"]] = round(float(row["averagePick"]), 1)
-            except (KeyError, TypeError, ValueError):
-                continue
-        data["adp"] = adp
-        print(f"Saved ADP for {len(adp)} players.")
-    except (MFLError, KeyError, ValueError, AttributeError) as err:
-        print(f"Warning: ADP skipped ({err})")
     wanted = {i for ids in data["rosters"].values() for i in ids} | set(data["avg"]) | set(data.get("prior", {}))
     players = {}
     for p in many(get(year, TYPE="players", DETAILS=1)["players"].get("player")):
