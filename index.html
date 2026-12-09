@@ -222,8 +222,8 @@ const pickLabel=p=>p.o?`Round ${p.r} (${tname(p.o)}'s)`:`Round ${p.r} ${p.s}`;
 /* one owner's roster: pick a team, see every player with NFL team and age */
 function teamAnalysis(id,rows,kept,M){
  if(!M)return '';
- const fv=p=>M.P[p.id]?M.P[p.id].fut:0,POS=['QB','RB','WR','TE','PK','Def'],lab=q=>q==='Def'?'DF':q,
-  cnt=l=>POS.map(q=>l.filter(p=>p.pos===q).length),
+ const fv=p=>M.P[p.id]?M.P[p.id].fut:0,POS=[['QB'],['RB'],['WR','TE'],['PK'],['Def']],NM=['QB','RB','WR/TE','PK','DF'],
+  cnt=l=>POS.map(g=>l.filter(p=>g.includes(p.pos)).length),
   keptRows=rows.filter(p=>kept.has(p.id)),all=cnt(rows),kc=cnt(keptRows),
   best=keepersOf(rows.map(p=>p.id),M),bestIds=new Set(best.map(p=>p.id)),
   drop=keptRows.filter(p=>!bestIds.has(p.id)).sort((x,y)=>fv(x)-fv(y)),add=rows.filter(p=>bestIds.has(p.id)&&!kept.has(p.id)).sort((x,y)=>fv(y)-fv(x)),
@@ -231,7 +231,7 @@ function teamAnalysis(id,rows,kept,M){
   tot=S.data.league.teams.map(t=>({id:t.id,v:keepersOf(S.data.rosters[t.id]||[],M).reduce((s,p)=>s+p.fut,0)})),
   avg=tot.reduce((s,t)=>s+t.v,0)/(tot.length||1),rank=[...tot].sort((x,y)=>y.v-x.v).findIndex(t=>t.id===id)+1,
   diff=(v,b)=>{const d=v-b;return (d>=0?'+':'−')+vf(Math.abs(d))+(b?` (${d>=0?'+':'−'}${Math.abs(d/b*100).toFixed(1)}%)`:'')},
-  hd=`<tr>${POS.map(q=>`<th>${lab(q)}</th>`).join('')}<th>Total</th></tr>`,
+  hd=`<tr>${NM.map(q=>`<th>${q}</th>`).join('')}<th>Total</th></tr>`,
   row=(c,t)=>`<table>${hd}<tr>${c.map(x=>`<td>${x}</td>`).join('')}<td>${t}</td></tr></table>`;
  let adv;
  if(!keptRows.length)adv=`<p>You haven't checked any keepers yet. The best ${best.length} under the caps are: ${best.map(p=>esc(p.name)).join(', ')}.</p>`;
@@ -239,7 +239,7 @@ function teamAnalysis(id,rows,kept,M){
  else{const pairs=Math.min(drop.length,add.length);adv=`<p><b>${keptRows.length<best.length?`You have ${keptRows.length} of ${best.length} keepers checked.`:'Better keeper options exist.'}</b> Swapping gains ${vf(top-mine)} in keeper value (${vf(mine)} → ${vf(top)}).</p><ul>${drop.slice(0,pairs).map((d,i)=>`<li>Drop <b>${esc(d.name)}</b> ${esc(d.pos)} (${vf(fv(d))}) for <b>${esc(add[i].name)}</b> ${esc(add[i].pos)} (${vf(fv(add[i]))})</li>`).join('')}${add.slice(pairs).map(x=>`<li>Add <b>${esc(x.name)}</b> ${esc(x.pos)} (${vf(fv(x))})</li>`).join('')}${drop.slice(pairs).map(x=>`<li>Drop <b>${esc(x.name)}</b> ${esc(x.pos)} (${vf(fv(x))})</li>`).join('')}</ul>`}
  const nxt=rows.filter(p=>!kept.has(p.id)).sort((x,y)=>fv(y)-fv(x)).slice(0,3);
  return `<h3>Analysis</h3><h4>1. Roster by position</h4>${row(all,rows.length)}
-<h4>2. Keepers by position</h4>${row(kc,keptRows.length)}<p class="mute">RBs ${kc[1]} of ${S.capRB} · WR/TEs ${kc[2]+kc[3]} of ${S.capWT}</p>
+<h4>2. Keepers by position</h4>${row(kc,keptRows.length)}<p class="mute">RBs ${kc[1]} of ${S.capRB} · WR/TEs ${kc[2]} of ${S.capWT}</p>
 <h4>3. Keeper recommendations</h4>${adv}${nxt.length?`<p class="mute">Best players left off: ${nxt.map(p=>`${esc(p.name)} (${vf(fv(p))})`).join(', ')}.</p>`:''}<p><button data-opt="${esc(id)}" class="navy" ${keptRows.length&&!drop.length&&keptRows.length>=best.length?'disabled':''}>Optimize Keepers</button></p>
 <h4>4. Keeper value vs. the league</h4><p>League average keeper total: <b>${vf(avg)}</b> <span class="mute">(each team's best ${S.keepers} keepers under the caps)</span><br>Your checked keepers: <b>${vf(mine)}</b>, ${diff(mine,avg)} vs. the average.<br>Your best possible keepers: <b>${vf(top)}</b>, ${diff(top,avg)} vs. the average, ranked ${rank} of ${tot.length}.</p>`}
 function teamView(){
