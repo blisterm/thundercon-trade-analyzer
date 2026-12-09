@@ -517,7 +517,7 @@ function compare(){
  const t=S.data.league.teams;
  return `<div class="card"><h2>This trade under each method</h2><div class="scroll"><table><tr><th>Method</th><th>${esc(t[A].name)}</th><th>${esc(t[B].name)}</th></tr>${rows}</table></div><p class="mute">A result that holds across methods is more trustworthy. Compare the verdicts more than the exact numbers, since each method measures value differently.</p></div>`}
 /* FantasyPros dynasty trade values, pasted from their chart and shown x100 */
-let fpMsg='';
+let FC=null,fpMsg='';
 const NAME_ALIAS={'chig okonkwo':'chigoziem okonkwo','kenny gainwell':'kenneth gainwell'};
 const normName=s=>{const n=normName0(s);return NAME_ALIAS[n]||n};
 const normName0=s=>String(s).toLowerCase().replace(/[’'.]/g,'').replace(/-/g,' ').replace(/\b(jr|sr|ii|iii|iv|v)\b/g,'').replace(/[^a-z ]/g,'').replace(/\s+/g,' ').trim();
@@ -549,9 +549,10 @@ function parseFP(text,n,mul=100,order='after'){
   if(!name||v==null){if(/[a-z]/i.test(line)&&/\d/.test(line))bad++;return}
   map[normName(name)]=Math.round(v*mul)});
  return{map,bad}}
+function fcVal(p){const f=FC&&(FC.ids[p.id]??FC.names[(p.name||'').toLowerCase()]);if(f!=null)return f;const o=S.fp[normName(p.name)];return o!=null?o:null}
 function fpCard(){
  const n=Object.keys(S.fp).length;
- return `<div class="card"><h2>Outside trade values (FantCalc Trade Value column)</h2><p class="mute">Paste the player rows from a trade value chart such as FantasyPros or FantasyCalc (a name and a value on each line), or a pasted JSON list. The app multiplies each value by the number below and shows it in the FantCalc Trade Value column. ${n?`<b>${n} players saved${S.fpDate?' on '+esc(S.fpDate):''}.</b>`:'Nothing saved yet.'}</p>
+ return `<div class="card"><h2>Outside trade values (FantCalc Trade Value column)</h2><p class="mute">${FC?`<b>Live FantasyCalc values (updated ${esc(new Date(FC.updated).toLocaleDateString())}) load automatically with the daily update</b> and are used first; the pasted values below only fill in players FantasyCalc does not list. `:''}Paste the player rows from a trade value chart such as FantasyPros or FantasyCalc (a name and a value on each line), or a pasted JSON list. The app multiplies each value by the number below and shows it in the FantCalc Trade Value column. ${n?`<b>${n} players saved${S.fpDate?' on '+esc(S.fpDate):''}.</b>`:'Nothing saved yet.'}</p>
 <textarea id="fptext" style="height:140px" placeholder="Bijan Robinson&#9;74&#10;Jahmyr Gibbs&#9;68"></textarea>
 <p><label>Multiply each value by <input type="number" id="fpMul" min="0" step="any" value="${S.fpMul}" style="width:80px"> <span class="mute">(100 for FantasyPros' 0-100 scale; FantasyCalc values are already in the thousands, so use 1)</span></label></p>
 <p><label>In a list with one item per line, the number comes <select id="fpOrder"><option value="after" ${S.fpOrder==='after'?'selected':''}>after the player names</option><option value="before" ${S.fpOrder==='before'?'selected':''}>before the player names</option></select></label></p>
@@ -566,7 +567,7 @@ function valuesView(M){
  return `<div class="card"><select id="teamf" aria-label="Team"><option value="ALL">All teams</option>${M.L.teams.map(t=>`<option value="${esc(t.id)}" ${t.id===teamF?'selected':''}>${esc(t.name)}</option>`).join('')}<option value="FA" ${teamF==='FA'?'selected':''}>Free agents</option></select> <select id="pos" aria-label="Position">${['ALL',...new Set(Object.values(M.P).map(p=>p.pos))].map(x=>`<option ${x===posF?'selected':''}>${esc(x)}</option>`).join('')}</select>
 <p class="mute">If you disagree with a player's expected points per game (injury, new role, rookie), type your own number. Clear the box to reset.</p>
 <div class="scroll"><table><tr><th>Player</th><th>Age</th><th>Playoffs</th><th>Super Bowl</th><th>Expected ppg</th><th>This season</th><th>Keeper</th><th>PPG Trade Value</th><th>FantCalc Trade Value</th></tr>
-${list.map(p=>`<tr><td>${esc(p.name)} <span class="mute">${esc(p.pos)} · ${esc(own[p.id]||'free agent')}</span></td><td>${p.age||'–'}</td><td>${ODDS[code(p.team)]!=null?Math.round(p.odds)+'%':'–'}</td><td>${ODDS[code(p.team)]!=null?Math.round(p.sbo)+'%':'–'}</td><td><input type="number" step="0.5" data-over="${esc(p.id)}" value="${p.ppg.toFixed(1)}" style="width:76px" aria-label="Expected points for ${esc(p.name)}"></td><td>${vf(p.vor)}</td><td>${vf(p.fut)}</td><td><b>${vf(p.val)}</b></td><td>${S.fp[normName(p.name)]!=null?S.fp[normName(p.name)].toLocaleString():'–'}</td></tr>`).join('')}</table></div>${list.length?'':'<p class="mute">No players match these choices.</p>'}</div>${fpCard()}`}
+${list.map(p=>`<tr><td>${esc(p.name)} <span class="mute">${esc(p.pos)} · ${esc(own[p.id]||'free agent')}</span></td><td>${p.age||'–'}</td><td>${ODDS[code(p.team)]!=null?Math.round(p.odds)+'%':'–'}</td><td>${ODDS[code(p.team)]!=null?Math.round(p.sbo)+'%':'–'}</td><td><input type="number" step="0.5" data-over="${esc(p.id)}" value="${p.ppg.toFixed(1)}" style="width:76px" aria-label="Expected points for ${esc(p.name)}"></td><td>${vf(p.vor)}</td><td>${vf(p.fut)}</td><td><b>${vf(p.val)}</b></td><td>${(v=>v!=null?v.toLocaleString():'–')(fcVal(p))}</td></tr>`).join('')}</table></div>${list.length?'':'<p class="mute">No players match these choices.</p>'}</div>${fpCard()}`}
 const how=`<div class="card"><h2>How values work</h2><p>Values, pick values and verdict scores are shown multiplied by 1,000. Points per game are shown as real points.</p><p><b>Expected ppg</b> is your league's average score per game. With last season loaded, the two years are blended, leaning on this year as games add up. Without it, players with under 4 games are marked down.</p>
 <p><b>Valuation method</b> sets how This season and Keeper values are measured:</p>
 <p><b>Value over replacement</b>: points per game above the best player left at that position after every team fills a lineup (keeper bar for RB, WR and TE is deeper, as below).<br><b>Over waiver wire + depth</b>: points above the average of the three best free agents at the position, plus 10% of all his points.<br><b>Points per game</b>: his average as it is. It favors quarterbacks and deals that collect more players or picks.<br><b>Standard scores</b>: how far he is from the average rostered player at his position, relative to the spread. Players more than one spread below average are 0. Kickers and defenses count half.</p>
@@ -683,7 +684,7 @@ render();
 if(/^https?:$/.test(location.protocol))fetch('data.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(j=>{
  const d=j?.data;if(!d?.league?.teams||!d.rosters||!d.players||!d.avg)return;
  const first=!S.data.rosters||S.demo;if(S.demo)S.over={};
- const k=j.kalshi;if(k?.odds&&Object.keys(k.odds).length>=28&&S.oddsKalshi!==k.updated){S.odds={...k.odds};S.oddsDate=new Date(k.updated).toLocaleDateString()+' from Kalshi';S.oddsKalshi=k.updated}
+ FC=j.fantcalc&&j.fantcalc.ids&&Object.keys(j.fantcalc.ids).length>100?j.fantcalc:null;const k=j.kalshi;if(k?.odds&&Object.keys(k.odds).length>=28&&S.oddsKalshi!==k.updated){S.odds={...k.odds};S.oddsDate=new Date(k.updated).toLocaleDateString()+' from Kalshi';S.oddsKalshi=k.updated}
  if(k?.sb&&Object.keys(k.sb).length>=28&&S.sbKalshi!==k.updated){S.sb={...k.sb};S.sbDate=new Date(k.updated).toLocaleDateString()+' from Kalshi';S.sbKalshi=k.updated}
  stopSearch();restored=false;S.data=d;S.demo=false;if(parseUrl(d.url||''))S.url=d.url;auto=new Date(j.updated);if(first){tab='trade';A=0;B=1}
  give=[new Set(),new Set()];save();render()}).catch(()=>{});

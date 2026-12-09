@@ -239,6 +239,30 @@ def kalshi_superbowl(fetch=None):
         odds.update(part)
     return odds
 
+FANTCALC = "https://api.fantasycalc.com/values/current?isDynasty=true&numQbs=1&numTeams=12&ppr=0.5"
+
+
+def fantcalc_values(fetch=None):
+    """Dynasty trade values from FantasyCalc (public, no key): {"ids": {mfl id: value}, "names": {lowercase name: value}}."""
+    if fetch is None:
+        def fetch(url):
+            request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 thundercon-trade-analyzer"})
+            with urllib.request.urlopen(request, timeout=30) as response:
+                return json.load(response)
+    rows = fetch(FANTCALC)
+    ids, names = {}, {}
+    for row in rows if isinstance(rows, list) else []:
+        player, value = row.get("player") or {}, row.get("value")
+        if not isinstance(value, (int, float)):
+            continue
+        if player.get("mflId"):
+            ids[str(player["mflId"])] = round(value)
+        if player.get("name"):
+            names.setdefault(player["name"].lower(), round(value))
+    if len(ids) < 100:
+        raise MFLError("FantasyCalc returned too few players.")
+    return {"ids": ids, "names": names}
+
 
 def main(output):
     host, year, league_id = parse_url(os.environ.get("MFL_URL"))
@@ -261,6 +285,11 @@ def main(output):
         print(f"Saved Kalshi conference odds for {len(saved['kalshi']['sb'])} teams.")
     except Exception as error:
         print(f"Kalshi Super Bowl odds skipped: {error}")
+    try:  # optional: if FantasyCalc is down the rest of the update still goes out
+        saved["fantcalc"] = {"updated": saved["updated"], **fantcalc_values()}
+        print(f"Saved FantasyCalc values for {len(saved['fantcalc']['ids'])} players.")
+    except Exception as error:
+        print(f"FantasyCalc values skipped: {error}")
     with open(output, "w", encoding="utf-8") as handle:
         json.dump(saved, handle, separators=(",", ":"))
     print(f"Saved {len(data['rosters'])} rosters and {len(data['players'])} players.")
