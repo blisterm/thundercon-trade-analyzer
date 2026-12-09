@@ -60,7 +60,7 @@ const ALIAS={GBP:'GB',KCC:'KC',NEP:'NE',NOS:'NO',SFO:'SF',TBB:'TB',LVR:'LV',OAK:
 const code=t=>ALIAS[String(t).toUpperCase()]||String(t).toUpperCase();
 const chance=t=>{const c=code(t);return S.odds?.[c]??ODDS[c]??0};
 const sbChance=t=>{const c=code(t);return S.sb?.[c]??SBODDS[c]??0};
-const DEF={done:[],spots:1,lastWeek:0,bands:{hi:60,lo:20},labels:{me:[],them:[]},cut:{mild:500,clear:2000},method:'vor',rounds:9,rookies:[],disc:20,youth:10,chart:{},keepers:11,capRB:4,capWT:5,myKeep:{},now:25,boost:20,odds:{},sbBoost:25,sb:{},url:'',data:{},over:{},demo:false};
+const DEF={done:[],spots:1,lastWeek:0,bands:{hi:60,lo:20},labels:{me:[],them:[]},cut:{mild:500,clear:2000},method:'vor',rounds:9,rookies:[],disc:20,youth:10,chart:{},keepers:11,capRB:4,capWT:5,fp:{},fpN:1,fpDate:'',myKeep:{},now:25,boost:20,odds:{},sbBoost:25,sb:{},url:'',data:{},over:{},demo:false};
 let S={...DEF};try{S={...DEF,...JSON.parse(localStorage.getItem(KEY)||'{}')}}catch(e){}
 if(!S.kset)S.keepers=11;
 let tab=S.data.rosters?'trade':'data',A=0,B=1,give=[new Set(),new Set()],picks=[[],[]],q=['',''],msg={},posF='ALL',teamF='ALL',locksOpen=false,movesOpen=false;
@@ -513,6 +513,29 @@ function compare(){
  const rows=Object.entries(METHODS).map(([k,n])=>{const x=evaluate(model(k));return `<tr><td>${k===S.method?'<b>'+n+'</b>':n}</td>${x.map((t,i)=>`<td class="${tone(t.score)}">${esc(verdict(t.score,i))} (${vs(t.score)})</td>`).join('')}</tr>`}).join('');
  const t=S.data.league.teams;
  return `<div class="card"><h2>This trade under each method</h2><div class="scroll"><table><tr><th>Method</th><th>${esc(t[A].name)}</th><th>${esc(t[B].name)}</th></tr>${rows}</table></div><p class="mute">A result that holds across methods is more trustworthy. Compare the verdicts more than the exact numbers, since each method measures value differently.</p></div>`}
+/* FantasyPros dynasty trade values, pasted from their chart and shown x100 */
+let fpMsg='';
+const normName=s=>String(s).toLowerCase().replace(/[’'.]/g,'').replace(/-/g,' ').replace(/\b(jr|sr|ii|iii|iv|v)\b/g,'').replace(/[^a-z ]/g,'').replace(/\s+/g,' ').trim();
+function parseFP(text,n){
+ const map={};let bad=0;
+ text.split(/\r?\n/).forEach(line=>{
+  line=line.trim();if(!line)return;
+  let cells=line.split(/[\t|]+|,\s*|\s{2,}/).map(x=>x.trim()).filter(Boolean);
+  if(cells.length<2)cells=line.replace(/^\d+[.)]?\s+/,'').split(/\s+(?=-?\d+(?:\.\d+)?\b)/).map(x=>x.trim()).filter(Boolean);
+  const nums=[],words=[];
+  cells.forEach(c=>/^-?\d+(\.\d+)?$/.test(c)?nums.push(+c):words.push(c));
+  const name=words.find(c=>/[a-z]/i.test(c)&&c.length>3&&!/^(QB|RB|WR|TE|PK|DEF)$/i.test(c)&&!/^[A-Z]{2,3}$/.test(c));
+  const v=nums[nums.length-n];
+  if(!name||v==null){if(/[a-z]/i.test(line)&&/\d/.test(line))bad++;return}
+  map[normName(name)]=Math.round(v*100)});
+ return{map,bad}}
+function fpCard(){
+ const n=Object.keys(S.fp).length;
+ return `<div class="card"><h2>FantasyPros trade values</h2><p class="mute">Paste the player rows from FantasyPros' dynasty trade value chart (name and trade value on each line). The app multiplies each value by 100 and shows it in the FPros Trade Value column. ${n?`<b>${n} players saved${S.fpDate?' on '+esc(S.fpDate):''}.</b>`:'Nothing saved yet.'}</p>
+<textarea id="fptext" style="height:140px" placeholder="Bijan Robinson&#9;74&#10;Jahmyr Gibbs&#9;68"></textarea>
+<p><label>The trade value is the <select id="fpN">${[1,2,3,4].map(i=>`<option value="${i}" ${S.fpN===i?'selected':''}>${i===1?'last':i===2?'2nd from last':i+'th from last'}</option>`).join('')}</select> number on each line (use 2nd from last if the chart shows a 1QB value and then a Superflex value)</label></p>
+<button id="fpsave" class="navy">Save FantasyPros values</button> ${n?'<button id="fpclear">Clear</button>':''}
+${fpMsg?`<p class="mute">${esc(fpMsg)}</p>`:''}</div>`}
 function valuesView(M){
  const own={};M.L.teams.forEach(t=>(S.data.rosters[t.id]||[]).forEach(x=>own[x]=t.name));
  if(teamF!=='ALL'&&teamF!=='FA'&&!M.L.teams.some(t=>t.id===teamF))teamF='ALL';
@@ -520,8 +543,8 @@ function valuesView(M){
  const list=Object.values(M.P).filter(p=>(posF==='ALL'||p.pos===posF)&&(teamF==='ALL'||(teamF==='FA'?!holder[p.id]:holder[p.id]===teamF))).sort((a,b)=>b.val-a.val).slice(0,150);
  return `<div class="card"><select id="teamf" aria-label="Team"><option value="ALL">All teams</option>${M.L.teams.map(t=>`<option value="${esc(t.id)}" ${t.id===teamF?'selected':''}>${esc(t.name)}</option>`).join('')}<option value="FA" ${teamF==='FA'?'selected':''}>Free agents</option></select> <select id="pos" aria-label="Position">${['ALL',...new Set(Object.values(M.P).map(p=>p.pos))].map(x=>`<option ${x===posF?'selected':''}>${esc(x)}</option>`).join('')}</select>
 <p class="mute">If you disagree with a player's expected points per game (injury, new role, rookie), type your own number. Clear the box to reset.</p>
-<div class="scroll"><table><tr><th>Player</th><th>Age</th><th>Playoffs</th><th>Super Bowl</th><th>Expected ppg</th><th>This season</th><th>Keeper</th><th>Trade value</th></tr>
-${list.map(p=>`<tr><td>${esc(p.name)} <span class="mute">${esc(p.pos)} · ${esc(own[p.id]||'free agent')}</span></td><td>${p.age||'–'}</td><td>${ODDS[code(p.team)]!=null?Math.round(p.odds)+'%':'–'}</td><td>${ODDS[code(p.team)]!=null?Math.round(p.sbo)+'%':'–'}</td><td><input type="number" step="0.5" data-over="${esc(p.id)}" value="${p.ppg.toFixed(1)}" style="width:76px" aria-label="Expected points for ${esc(p.name)}"></td><td>${vf(p.vor)}</td><td>${vf(p.fut)}</td><td><b>${vf(p.val)}</b></td></tr>`).join('')}</table></div>${list.length?'':'<p class="mute">No players match these choices.</p>'}</div>`}
+<div class="scroll"><table><tr><th>Player</th><th>Age</th><th>Playoffs</th><th>Super Bowl</th><th>Expected ppg</th><th>This season</th><th>Keeper</th><th>PPG Trade Value</th><th>FPros Trade Value</th></tr>
+${list.map(p=>`<tr><td>${esc(p.name)} <span class="mute">${esc(p.pos)} · ${esc(own[p.id]||'free agent')}</span></td><td>${p.age||'–'}</td><td>${ODDS[code(p.team)]!=null?Math.round(p.odds)+'%':'–'}</td><td>${ODDS[code(p.team)]!=null?Math.round(p.sbo)+'%':'–'}</td><td><input type="number" step="0.5" data-over="${esc(p.id)}" value="${p.ppg.toFixed(1)}" style="width:76px" aria-label="Expected points for ${esc(p.name)}"></td><td>${vf(p.vor)}</td><td>${vf(p.fut)}</td><td><b>${vf(p.val)}</b></td><td>${S.fp[normName(p.name)]!=null?S.fp[normName(p.name)].toLocaleString():'–'}</td></tr>`).join('')}</table></div>${list.length?'':'<p class="mute">No players match these choices.</p>'}</div>${fpCard()}`}
 const how=`<div class="card"><h2>How values work</h2><p>Values, pick values and verdict scores are shown multiplied by 1,000. Points per game are shown as real points.</p><p><b>Expected ppg</b> is your league's average score per game. With last season loaded, the two years are blended, leaning on this year as games add up. Without it, players with under 4 games are marked down.</p>
 <p><b>Valuation method</b> sets how This season and Keeper values are measured:</p>
 <p><b>Value over replacement</b>: points per game above the best player left at that position after every team fills a lineup (keeper bar for RB, WR and TE is deeper, as below).<br><b>Over waiver wire + depth</b>: points above the average of the three best free agents at the position, plus 10% of all his points.<br><b>Points per game</b>: his average as it is. It favors quarterbacks and deals that collect more players or picks.<br><b>Standard scores</b>: how far he is from the average rostered player at his position, relative to the spread. Players more than one spread below average are 0. Kickers and defenses count half.</p>
@@ -567,6 +590,8 @@ document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)r
  if(d.tab)tab=d.tab;else if(d.add){const i=+d.add,sel=$('#pk'+i);if(sel){const[r,o]=sel.value.split('|');picks[i].push({r:+r,o,s:slotOf(o)})}else picks[i].push({r:+$('#r'+i).value,s:$('#s'+i).value})}
  else if(d.rm){const[i,k]=d.rm.split(':');picks[i].splice(k,1)}
  else if(t.id==='demo')return demo();
+ else if(t.id==='fpsave'){const{map,bad}=parseFP($('#fptext').value,S.fpN);const k=Object.keys(map).length;if(k){S.fp=map;S.fpDate=new Date().toLocaleDateString();const M=model(),names=new Set(Object.values(M?M.P:{}).map(p=>normName(p.name))),hit=Object.keys(map).filter(x=>names.has(x)).length;fpMsg=`Saved ${k} players; ${hit} match players in your league.${bad?` ${bad} lines could not be read.`:''}`}else fpMsg='No player names with values were found. Paste one player per line, name and number.'}
+ else if(t.id==='fpclear'){S.fp={};S.fpDate='';fpMsg=''}
  else if(t.id==='saverookies'){const x=readRookies($('#rookietext').value);if(x.list.length){S.rookies=x.list;rookieDraft=x.bad.length?$('#rookietext').value:null;rookieMsg='Applied '+x.list.length+' rookies.'+(x.bad.length?' Skipped (no position found): '+x.bad.slice(0,5).join(' | '):'');save()}else{rookieDraft=$('#rookietext').value;rookieMsg='No rookies found. Use: name, position, points.'}}
  else if(t.id==='clearrookies'){S.rookies=[];rookieDraft=null;rookieMsg='';save()}
  else if(t.id==='resetchart'){S.chart={...S.chart,[S.method]:{}};save()}
@@ -626,6 +651,7 @@ document.addEventListener('change',e=>{const t=e.target,d=t.dataset;
  else if(d.odds){S.odds={...S.odds};if(t.value==='')delete S.odds[d.odds];else S.odds[d.odds]=Math.min(100,Math.max(0,+t.value))}
  else if(t.id==='url')S.url=t.value.trim();
  else if(t.id==='pos')posF=t.value;
+ else if(t.id==='fpN')S.fpN=+t.value;
  else if(t.id==='teamf')teamF=t.value;else return;
  save();render()});
 render();
