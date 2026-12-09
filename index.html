@@ -230,6 +230,9 @@ function teamAnalysis(id,rows,kept,M){
   mine=keptRows.reduce((s,p)=>s+fv(p),0),top=best.reduce((s,p)=>s+(p.fut||0),0),
   tot=S.data.league.teams.map(t=>({id:t.id,v:keepersOf(S.data.rosters[t.id]||[],M).reduce((s,p)=>s+p.fut,0)})),
   avg=tot.reduce((s,t)=>s+t.v,0)/(tot.length||1),rank=[...tot].sort((x,y)=>y.v-x.v).findIndex(t=>t.id===id)+1,
+  grpSum=l=>POS.map(g=>l.filter(p=>g.includes(p.pos)).reduce((s,p)=>s+(p.fut||0),0)),
+  lg=S.data.league.teams.map(t=>grpSum(keepersOf(S.data.rosters[t.id]||[],M))),lgAvg=POS.map((_,i)=>lg.reduce((s,r)=>s+r[i],0)/(lg.length||1)),
+  mineG=grpSum(keptRows.map(p=>M.P[p.id]).filter(Boolean)),
   diff=(v,b)=>{const d=v-b;return (d>=0?'+':'−')+vf(Math.abs(d))+(b?` (${d>=0?'+':'−'}${Math.abs(d/b*100).toFixed(1)}%)`:'')},
   hd=`<tr>${NM.map(q=>`<th>${q}</th>`).join('')}<th>Total</th></tr>`,
   row=(c,t)=>`<table>${hd}<tr>${c.map(x=>`<td>${x}</td>`).join('')}<td>${t}</td></tr></table>`;
@@ -241,7 +244,8 @@ function teamAnalysis(id,rows,kept,M){
  return `<h3>Analysis</h3><h4>1. Roster by position</h4>${row(all,rows.length)}
 <h4>2. Keepers by position</h4>${row(kc,keptRows.length)}<p class="mute">RBs ${kc[1]} of ${S.capRB} · WR/TEs ${kc[2]} of ${S.capWT}</p>
 <h4>3. Keeper recommendations</h4>${adv}${nxt.length?`<p class="mute">Best players left off: ${nxt.map(p=>`${esc(p.name)} (${vf(fv(p))})`).join(', ')}.</p>`:''}<p><button data-opt="${esc(id)}" class="navy" ${keptRows.length&&!drop.length&&keptRows.length>=best.length?'disabled':''}>Optimize Keepers</button></p>
-<h4>4. Keeper value vs. the league</h4><p>League average keeper total: <b>${vf(avg)}</b> <span class="mute">(each team's best ${S.keepers} keepers under the caps)</span><br>Your checked keepers: <b>${vf(mine)}</b>, ${diff(mine,avg)} vs. the average.<br>Your best possible keepers: <b>${vf(top)}</b>, ${diff(top,avg)} vs. the average, ranked ${rank} of ${tot.length}.</p>`}
+<h4>4. Keeper value vs. the league</h4><p>League average keeper total: <b>${vf(avg)}</b> <span class="mute">(each team's best ${S.keepers} keepers under the caps)</span><br>Your checked keepers: <b>${vf(mine)}</b>, ${diff(mine,avg)} vs. the average.<br>Your best possible keepers: <b>${vf(top)}</b>, ${diff(top,avg)} vs. the average, ranked ${rank} of ${tot.length}.</p>
+<h4>5. Keeper value by position vs. the league by position</h4><table><tr><th>Position</th><th>Your keepers</th><th>League avg</th><th>Difference</th><th>Rank</th></tr>${NM.map((q,i)=>{const r=1+lg.filter(x=>x[i]>mineG[i]).length;return `<tr><td>${q}</td><td>${vf(mineG[i])}</td><td>${vf(lgAvg[i])}</td><td>${diff(mineG[i],lgAvg[i])}</td><td>${r} of ${lg.length}</td></tr>`}).join('')}<tr style="font-weight:600;border-top:2px solid #999"><td>Total</td><td>${vf(mine)}</td><td>${vf(avg)}</td><td>${diff(mine,avg)}</td><td></td></tr></table><p class="mute">League average and rank use every team's best ${S.keepers} keepers under the caps, by position. Your column uses your checked keepers.</p>`}
 function teamView(){
  const d=S.data,L=d.league;if(!L||!d.rosters||!d.players)return '';
  const id=L.teams.some(t=>t.id===S.myTeam)?S.myTeam:L.teams.some(t=>t.id===S.my)?S.my:'',now=Date.now()/1000;
