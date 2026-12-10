@@ -253,7 +253,7 @@ function teamPicks(id,M){
  if(!P||!Object.keys(P).length)return '<div class="card"><h2>Future draft picks</h2><p class="mute">No pick ownership data yet. It loads with the daily update.</p></div>';
  const nm=x=>esc(L.teams.find(t=>t.id===x)?.name||x),val=(y,r,o)=>M?M.pick(r,String(y)===String(picksYear())?slotOf(o):'mid'):0;
  return Object.keys(P).sort().map(y=>{
-  const own=(P[y][id]||[]).slice().sort((a,b)=>a[0]-b[0]||String(a[1]).localeCompare(String(b[1]))),
+  const own=(P[y][id]||[]).slice().sort((a,b)=>val(y,b[0],b[1])-val(y,a[0],a[1])||a[0]-b[0]||String(a[1]).localeCompare(String(b[1]))),
    away=[];for(const owner in P[y])if(owner!==id)for(const[r,o]of P[y][owner])if(o===id)away.push([r,owner]);
   away.sort((a,b)=>a[0]-b[0]);
   const total=own.reduce((s,[r,o])=>s+val(y,r,o),0);
