@@ -1,0 +1,35 @@
+name: Refresh trade offers
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"   # every 10 minutes (GitHub may start it a few minutes late)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: trade-offers
+  cancel-in-progress: true
+
+jobs:
+  trades:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Download open trade offers
+        env:
+          MFL_URL: ${{ secrets.MFL_URL }}
+          MFL_APIKEY: ${{ secrets.MFL_APIKEY }}
+        run: |
+          mkdir out
+          python3 fetch_mfl.py --trades out/trades.json
+      - name: Publish to the trades-data branch
+        run: |
+          cd out
+          git init -q -b trades-data
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add trades.json
+          git commit -qm "Trade offers $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" trades-data
