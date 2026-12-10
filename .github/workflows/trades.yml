@@ -2,7 +2,7 @@ name: Refresh trade offers
 
 on:
   schedule:
-    - cron: "*/10 * * * *"   # every 10 minutes (GitHub may start it a few minutes late)
+    - cron: "*/5 * * * *"    # every 5 minutes (the shortest GitHub allows) (GitHub may start it a few minutes late)
   workflow_dispatch:
 
 permissions:
