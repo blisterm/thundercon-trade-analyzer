@@ -566,7 +566,7 @@ function saveManualTrade(){const M=model();if(!M)return;const ids=M.L.teams.map(
  if(!g0.length&&!g1.length)return;const key=[fa,fb,[...g0].sort().join(),[...g1].sort().join()].join('|');
  if((S.savedOffers||[]).some(o=>o.key===key))saveNote='This trade is already saved.';
  else{S.savedOffers=[...(S.savedOffers||[]),{id:'manual-'+Date.now(),from:fa,to:fb,give:g0,get:g1,expires:'0',time:String(Date.now()),manual:true,key,at:Date.now()}];save();saveNote='Saved to Current trade offers and the Trade offers log.'}
- render();setTimeout(()=>{saveNote='';if(tab==='trade')render()},6000)}
+ give=[new Set(),new Set()];picks=[[],[]];render();setTimeout(()=>{saveNote='';if(tab==='trade')render()},6000)}
 function offerCells(t,M){
  const nm=id=>esc(tname(id)),p=offerParts(t,M),open=(S.data.trades||[]).some(x=>x.id===t.id),
   txt=x=>x.pick?(x.text||(x.o?`${x.y} Round ${x.r} (${esc(tname(x.o))}'s)`:`Round ${x.r}`)):x.pl?`${esc(x.pl.name)} <span class="mute">${esc(x.pl.pos)} ${esc(x.pl.team)}</span>`:esc(x.id),
