@@ -70,17 +70,17 @@ if(!Object.keys(S.fp||{}).length&&!S.fpCleared){S.fp={...DEFAULT_FP};S.fpDate='D
 let tab=S.data.rosters?'trade':'config',A=0,B=1,give=[new Set(),new Set()],picks=[[],[]],q=['',''],msg={},posF='ALL',teamF='ALL',locksOpen=false,movesOpen=false;
 let auto=null,tradesAt=null;
 function tradesUrl(){if(window.TRADES_URL_TEST)return window.TRADES_URL_TEST;const m=location.hostname.match(/^([\w-]+)\.github\.io$/),r=location.pathname.split('/')[1];return m&&r?`https://raw.githubusercontent.com/${m[1]}/${r}/trades-data/trades.json`:''}
-let offerMsg='';
-async function refreshTrades(manual){const u=tradesUrl();
- if(manual){if(!u){offerMsg="Live refresh isn't set up here. Offers update with the daily run.";return render()}offerMsg='Refreshing…';render()}
+let pendingTrades=null,firstPoll=true;
+async function refreshTrades(){const u=tradesUrl();
  if(!u||!S.data||!S.data.league)return;
- try{const r=await fetch(u+(u.includes('?')?'&':'?')+'t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();if(!Array.isArray(j.trades))throw new Error('bad file');
-  const changed=JSON.stringify(j.trades)!==JSON.stringify(S.data.trades||[]);tradesAt=j.updated||tradesAt;
-  if(changed){S.data.trades=j.trades;save()}
-  if(manual){offerMsg=changed?'Updated: offers changed.':'Up to date: no changes since the last check.';render();setTimeout(()=>{offerMsg='';if(tab==='trade')render()},6000)}
-  else if(changed){const ae=document.activeElement;if(tab==='trade'&&!(ae&&/^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName)))render()}
- }catch(e){if(manual){offerMsg="Couldn't load the latest offers. Try again in a minute.";render()}}}
-setInterval(refreshTrades,600000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshTrades()});
+ try{const r=await fetch(u+(u.includes('?')?'&':'?')+'t='+Date.now(),{cache:'no-store'});if(!r.ok)return;const j=await r.json();if(!Array.isArray(j.trades))return;
+  tradesAt=j.updated||tradesAt;
+  const cur=S.data.trades||[],ids=new Set(cur.map(t=>t.id)),mine=t=>!S.my||t.from===S.my||t.to===S.my,fresh=j.trades.filter(t=>!ids.has(t.id)&&mine(t)),ae=document.activeElement,typing=ae&&/^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName);
+  if(firstPoll||!fresh.length){firstPoll=false;const had=!!pendingTrades;pendingTrades=null;
+   if(JSON.stringify(j.trades)!==JSON.stringify(cur)){S.data.trades=j.trades;save();if(!typing)render()}else if(had&&!typing)render()}
+  else{const same=pendingTrades&&JSON.stringify(pendingTrades)===JSON.stringify(j.trades);pendingTrades=j.trades;if(!same&&!typing)render()}
+ }catch(e){}}
+setInterval(refreshTrades,300000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshTrades()});
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){msg.save='This browser could not save your data, so you will need to load it again next time.'}};
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -565,7 +565,7 @@ function offersView(M){
  const txt=x=>x.pick?(x.text||(x.o?`${x.y} Round ${x.r} (${esc(tname(x.o))}'s)`:`Round ${x.r}`)):x.pl?`${esc(x.pl.name)} <span class="mute">${esc(x.pl.pos)} ${esc(x.pl.team)}</span>`:esc(x.id);
  const rows=list.map(t=>{const p=offerParts(t,M),exp=+t.expires?new Date(+t.expires*1000).toLocaleDateString():'—',list2=a=>a.length?a.map(x=>`<div>${txt(x)}</div>`).join(''):'—';
   return `<tr class="offer" data-offer="${S.data.trades.indexOf(t)}" tabindex="0" style="cursor:pointer"><td>${nm(t.from)}</td><td>${list2(p.give)}</td><td>${nm(t.to)}</td><td>${list2(p.get)}</td><td>${esc(exp)}</td></tr>`}).join('');
- return `<div class="card"><h2>Current trade offers</h2><p style="margin:0 0 8px"><button id="refreshoffers" class="navy">Refresh</button> <span class="mute" id="offermsg">${esc(offerMsg)}</span></p><p class="mute">Open offers from MFL${me?' involving your team':''}. Click an offer to load it for analysis. ${tradesAt||auto?`Last checked ${esc((tradesAt?new Date(tradesAt):auto).toLocaleString())}. `:''}${tradesUrl()?'Offers refresh about every 10 minutes.':'Offers refresh with the daily update.'}</p>${rows?`<div class="scroll"><table class="offers"><tr><th>From franchise</th><th>Players / picks</th><th>To franchise</th><th>Players / picks</th><th>Expires</th></tr>${rows}</table></div>`:'<div class="row">No open trade offers right now.</div>'}</div>`}
+ return `<div class="card" id="offers"><h2>Current trade offers</h2><p class="mute">Open offers from MFL${me?' involving your team':''}. Click an offer to load it for analysis. ${tradesAt||auto?`Last checked ${esc((tradesAt?new Date(tradesAt):auto).toLocaleString())}. `:''}${tradesUrl()?'Offers refresh about every 5 minutes.':'Offers refresh with the daily update.'}</p>${rows?`<div class="scroll"><table class="offers"><tr><th>From franchise</th><th>Players / picks</th><th>To franchise</th><th>Players / picks</th><th>Expires</th></tr>${rows}</table></div>`:'<div class="row">No open trade offers right now.</div>'}</div>`}
 function side(M,i){
  const ti=i?B:A,ids=(S.data.rosters[M.L.teams[ti].id]||[]).filter(x=>M.P[x]).filter(x=>!(i===1&&S.onlyTrade===true)||give[i].has(x)||(ODDS[code(M.P[x].team)]!=null&&chance(M.P[x].team)>50)).sort((a,b)=>M.P[b].val-M.P[a].val);
  return `<div class="card"><h2>${i?'Trade partner':'Your team'}</h2><select data-team="${i}" style="width:100%">${M.L.teams.map((t,k)=>`<option value="${k}" ${k===ti?'selected':''} ${k===(i?A:B)?'disabled':''}>${esc(t.name)}</option>`).join('')}</select>
@@ -659,6 +659,7 @@ function render(){
  $('#nav').innerHTML=[['config','Config'],...(S.data.rosters?[['team','Team']]:[]),['trade','Analyze trade'],['find','Trade finder'],['values','Player values'],['standings','Standings'],['draft','Draft picks'],['how','How it works']].map(([k,n])=>`<button data-tab="${k}" aria-selected="${tab===k}">${n}</button>`).join('');
  let h='';
  if(auto&&!S.demo){const old=(Date.now()-auto)/864e5>2;h+=`<div class="card ${old?'dn':'mute'}">MFL data updated automatically on ${esc(auto.toLocaleString())}.${S.data.scoresFrom?' No games yet this season, so scores are from '+esc(S.data.scoresFrom)+'.':''}${old?' This is more than two days old. Check the Actions tab on GitHub.':''}</div>`}
+ if(pendingTrades){const n=pendingTrades.filter(t=>!(S.data.trades||[]).some(x=>x.id===t.id)&&(!S.my||t.from===S.my||t.to===S.my)).length;h+=`<div class="card" style="background:#fff4c2;border-color:#c8281e"><b>You have ${n} new trade offer${n===1?'':'s'} available.</b> <button id="loadoffers" class="navy" style="margin-left:8px">Click here to load new trade offers</button></div>`}
  if(S.demo)h+='<div class="card"><b>Sample data:</b> these teams and players are made up.</div>';
  if(msg.save)h+=`<div class="card dn">${msg.save}</div>`;
  const need='<div class="card">Load the four required exports on the Config tab, or try the sample data there.</div>';
@@ -674,7 +675,7 @@ function render(){
   h+=tab==='trade'?`<div class="card"><b>${nflWeek()}</b></div>${offersView(M)}<p><button id="cleartrade" class="navy" ${picked?'':'disabled style="opacity:.5;cursor:default"'}>Clear current trade</button> <button id="balpicks" class="navy" ${picked?'':'disabled style="opacity:.5;cursor:default"'}>Balance with picks</button></p><p style="margin:6px 0"><label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" id="hitrade" ${S.hiTrade===true?'checked':''}> Highlight playoff teams over 50% on the trade partner's roster</label>${S.hiTrade===true?' <span class="neon" style="margin-left:8px">Bright green</span> <span class="mute">= NFL team has better than a 50% chance to make the playoffs</span>':''}</p><p style="margin:6px 0"><label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" id="onlytrade" ${S.onlyTrade===true?'checked':''}> Show only playoff players (over 50%) on the trade partner's roster</label></p>${balNote&&balNote.key===tradeKey()?`<p class="mute">${esc(balNote.text)}</p>`:''}<div class="two">${side(M,0)}${side(M,1)}</div>${result(M)}${give[0].size||give[1].size||picks[0].length||picks[1].length?compare():''}`:tab==='find'?finderView(M):valuesView(M)}
  const sc=[...document.querySelectorAll('.list')].map(e=>e.scrollTop),y=scrollY;
  $('#view').innerHTML=h;document.querySelectorAll('.list').forEach((e,i)=>e.scrollTop=sc[i]||0);scrollTo(0,y)}
-document.addEventListener('click',e=>{if(e.target.closest('#refreshoffers')){refreshTrades(true);return}
+document.addEventListener('click',e=>{if(e.target.closest('#loadoffers')){if(pendingTrades){S.data.trades=pendingTrades;pendingTrades=null;save()}tab='trade';render();const c=document.getElementById('offers');if(c)c.scrollIntoView();return}
  const r=e.target.closest('tr[data-offer]');if(r&&!e.target.closest('button,a,input,select')){loadOffer(r.dataset.offer);return}const t=e.target.closest('button');if(!t)return;const d=t.dataset;
  if(t.id==='find')return findTrades();
  if(d.open){const x=found.list[+d.open];B=x.b;give=[new Set(x.give),new Set(x.get)];picks=x.picks.map(a=>a.map(p=>({...p})));tab='trade';render();scrollTo(0,0);return}
