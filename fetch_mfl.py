@@ -111,6 +111,20 @@ def future_picks(body):
     return owned
 
 
+def pending_trades(body):
+    """Open trade offers: [{id, from, to, give, get, expires}] with MFL asset codes.
+    give = what the offering team gives up, get = what it receives. Comments are not saved."""
+    out = []
+    for t in many((body.get("pendingTrades") or {}).get("pendingTrade")):
+        def assets(value):
+            return [x for x in str(value or "").split(",") if x.strip()]
+        out.append({"id": str(t.get("trade_id") or ""), "from": str(t.get("offeringteam") or ""),
+                    "to": str(t.get("offeredto") or t.get("offeredTo") or ""),
+                    "give": assets(t.get("will_give_up")), "get": assets(t.get("will_receive")),
+                    "expires": str(t.get("expires") or ""), "time": str(t.get("timestamp") or "")})
+    return [t for t in out if t["from"] and t["to"]]
+
+
 def build(get, year, today=None):
     today = today or datetime.now(timezone.utc).date()
     league = get(year, TYPE="league")["league"]
@@ -160,6 +174,11 @@ def build(get, year, today=None):
         print(f"Saved future draft picks for {', '.join(sorted(data['picks'])) or 'no years'}.")
     except (MFLError, KeyError, ValueError, AttributeError) as err:
         print(f"Warning: future draft picks skipped ({err})")
+    try:  # optional: open trade offers (MFL only returns them with a valid API key)
+        data["trades"] = pending_trades(get(year, TYPE="pendingTrades"))
+        print(f"Saved {len(data['trades'])} open trade offers.")
+    except (MFLError, KeyError, ValueError, AttributeError) as err:
+        print(f"Warning: open trade offers skipped ({err})")
     wanted = {i for ids in data["rosters"].values() for i in ids} | set(data["avg"]) | set(data.get("prior", {}))
     players = {}
     for p in many(get(year, TYPE="players", DETAILS=1)["players"].get("player")):
