@@ -626,7 +626,7 @@ let restored=false;
 function render(){
  const M=model();
  if(M&&!restored){restored=true;const i=M.L.teams.findIndex(t=>t.id===S.my);if(i>=0){A=i;if(B===A)B=A?0:1}}
- $('#nav').innerHTML=[['config','Config'],...(S.data.rosters?[['team','Team']]:[]),['trade','Analyze trade'],['find','Trade finder'],['values','Player values'],['standings','Standings'],['draft','Draft picks'],...(S.data.picks&&picksYear()?[['picks',`${picksYear()} picks owned`]]:[]),['how','How it works']].map(([k,n])=>`<button data-tab="${k}" aria-selected="${tab===k}">${n}</button>`).join('');
+ $('#nav').innerHTML=[['config','Config'],...(S.data.rosters?[['team','Team']]:[]),['trade','Analyze trade'],['find','Trade finder'],['values','Player values'],['standings','Standings'],['draft','Draft picks'],['how','How it works']].map(([k,n])=>`<button data-tab="${k}" aria-selected="${tab===k}">${n}</button>`).join('');
  let h='';
  if(auto&&!S.demo){const old=(Date.now()-auto)/864e5>2;h+=`<div class="card ${old?'dn':'mute'}">MFL data updated automatically on ${esc(auto.toLocaleString())}.${S.data.scoresFrom?' No games yet this season, so scores are from '+esc(S.data.scoresFrom)+'.':''}${old?' This is more than two days old. Check the Actions tab on GitHub.':''}</div>`}
  if(S.demo)h+='<div class="card"><b>Sample data:</b> these teams and players are made up.</div>';
@@ -635,7 +635,6 @@ function render(){
  const sec=t=>`<h2 style="margin:26px 0 0;padding-top:12px;border-top:2px solid #999">${t}</h2>`;
  if(tab==='config')h+=sec('League data')+dataView()+sec('NFL odds')+oddsView()+sec('2027 switch')+seasonView()+sec('Settings')+settingsView();else if(tab==='how')h+=how;
  else if(tab==='draft')h+=draftView();
- else if(tab==='picks')h+=picksOwnedView();
  else if(tab==='team')h+=teamView();
  else if(tab==='standings')h+=standingsView();
  else if(!M||M.T<2)h+=need;
