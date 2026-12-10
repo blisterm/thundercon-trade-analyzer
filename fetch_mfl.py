@@ -314,8 +314,21 @@ def main(output):
     print(f"Saved {len(data['rosters'])} rosters and {len(data['players'])} players.")
 
 
+def trades_main(output):
+    """Light update: only the open trade offers, written to a small file that the site refreshes often."""
+    host, year, league_id = parse_url(os.environ.get("MFL_URL"))
+    apikey = os.environ.get("MFL_APIKEY", "").strip()
+    trades = pending_trades(export(host, year, league_id, apikey, TYPE="pendingTrades"))
+    with open(output, "w", encoding="utf-8") as handle:
+        json.dump({"updated": datetime.now(timezone.utc).isoformat(), "trades": trades}, handle, separators=(",", ":"))
+    print(f"Saved {len(trades)} open trade offers.")
+
+
 if __name__ == "__main__":
     try:
-        main(sys.argv[1] if len(sys.argv) > 1 else "data.json")
+        if len(sys.argv) > 2 and sys.argv[1] == "--trades":
+            trades_main(sys.argv[2])
+        else:
+            main(sys.argv[1] if len(sys.argv) > 1 else "data.json")
     except (MFLError, KeyError) as error:
         sys.exit(f"Update failed: {error}")
